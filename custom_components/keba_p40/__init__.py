@@ -13,10 +13,13 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    CONF_ENABLE_20_A_SINGLE_PHASE,
+    CONF_ENABLE_22_KW,
     CURRENT_STEP_MA,
     DOMAIN,
-    MAX_CHARGING_POWER_W,
     MAX_CURRENT_MA,
+    MAX_SINGLE_PHASE_CURRENT_MA,
+    MAX_THREE_PHASE_CURRENT_MA,
     MIN_CURRENT_MA,
     NOMINAL_VOLTAGE,
     PHASE_COUNTS,
@@ -31,15 +34,23 @@ PLATFORMS = ["sensor", "binary_sensor", "select", "number", "button"]
 _LOGGER = logging.getLogger(__name__)
 
 
-def charging_target(watts: int) -> tuple[int | None, int]:
-    """Runde die nominale Ladeleistung auf eine 500-mA-Stufe ab."""
+def charging_target(
+    watts: int, single_phase_max: int, three_phase_max: int, current_phases: int | None
+) -> tuple[int | None, int]:
+    """Wähle die höchste nominale Stufe innerhalb des Wattbudgets."""
     if watts * 1_000 < NOMINAL_VOLTAGE * MIN_CURRENT_MA:
-        # Für eine Ladepause muss die Phasenzahl nicht geändert werden.
         return None, 0
 
-    phases = 3 if watts * 1_000 >= 3 * NOMINAL_VOLTAGE * MIN_CURRENT_MA else 1
-    steps = watts * 1_000 // (phases * NOMINAL_VOLTAGE * CURRENT_STEP_MA)
-    return phases, min(MAX_CURRENT_MA, steps * CURRENT_STEP_MA)
+    candidates = []
+    for phases, limit in ((1, single_phase_max), (3, three_phase_max)):
+        steps = watts * 1_000 // (phases * NOMINAL_VOLTAGE * CURRENT_STEP_MA)
+        current = min(limit, steps * CURRENT_STEP_MA)
+        if current >= MIN_CURRENT_MA:
+            # Bei gleicher Leistung auf der aktuellen Phase bleiben.
+            candidates.append((phases * current, phases == current_phases, phases, current))
+
+    _, _, phases, current = max(candidates)
+    return phases, current
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
@@ -89,6 +100,15 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.charging_power_budget = None
         self.requested_phases = None
         self.charging_progress = None
+        self.single_phase_max = (
+            MAX_SINGLE_PHASE_CURRENT_MA
+            if entry.options.get(CONF_ENABLE_20_A_SINGLE_PHASE)
+            else MAX_CURRENT_MA
+        )
+        self.three_phase_max = (
+            MAX_THREE_PHASE_CURRENT_MA if entry.options.get(CONF_ENABLE_22_KW)
+            else MAX_CURRENT_MA
+        )
 
         super().__init__(
             hass,
@@ -217,6 +237,55 @@ class KebaCoordinator(DataUpdateCoordinator):
                     return None
         return None
 
+    @property
+    def selected_phases(self):
+        return self.requested_phases or self.reported_phases
+
+    @property
+    def max_charging_power(self):
+        return 3 * NOMINAL_VOLTAGE * self.three_phase_max // 1_000
+
+    @staticmethod
+    def _phase_current_limit(phases, single_phase_max, three_phase_max):
+        if phases == 3:
+            return three_phase_max
+        if phases == 1:
+            return single_phase_max
+        # Falls der Phasenmodus fehlt, gilt die niedrigere Grenze.
+        return min(single_phase_max, three_phase_max)
+
+    @property
+    def current_limit(self):
+        return self._phase_current_limit(
+            self.selected_phases, self.single_phase_max, self.three_phase_max
+        )
+
+    async def set_power_limits(self, enable_22_kw: bool, enable_20_a: bool):
+        """Übernimm HA-Optionen und begrenze bei einer Absenkung den laufenden Strom."""
+        single = MAX_SINGLE_PHASE_CURRENT_MA if enable_20_a else MAX_CURRENT_MA
+        three = MAX_THREE_PHASE_CURRENT_MA if enable_22_kw else MAX_CURRENT_MA
+
+        async with self._charging_lock:
+            if single < self.single_phase_max or three < self.three_phase_max:
+                await self.async_refresh()
+                current = self.max_current
+                if not self.last_update_success or current is None:
+                    raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
+                limit = self._phase_current_limit(self.selected_phases, single, three)
+                if current > limit:
+                    await self._write_max_current(limit)
+                    self.charging_power_budget = None
+                if (
+                    self.charging_power_budget is not None
+                    and self.charging_power_budget > 3 * NOMINAL_VOLTAGE * three // 1_000
+                ):
+                    self.charging_power_budget = None
+
+            self.single_phase_max = single
+            self.three_phase_max = three
+            self.async_update_listeners()
+            await self.async_refresh()
+
     def _set_charging_progress(self, progress: str | None):
         self.charging_progress = progress
         # Die Anzeige aktualisieren, ohne auf den nächsten REST-Poll zu warten.
@@ -224,11 +293,10 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     async def set_charging_power(self, watts: int):
         """Setze die Wattgrenze innerhalb der von DKV freigegebenen Sitzung."""
-        if not 0 <= watts <= MAX_CHARGING_POWER_W:
-            raise HomeAssistantError("Wattbudget liegt außerhalb des gültigen Bereichs")
-
-        phases, target_current = charging_target(watts)
         async with self._charging_lock:
+            if not 0 <= watts <= self.max_charging_power:
+                raise HomeAssistantError("Wattbudget liegt außerhalb des gültigen Bereichs")
+
             # Auch Änderungen außerhalb von Home Assistant berücksichtigen.
             await self.async_refresh()
             serial = self.wallbox.get("serialNumber")
@@ -238,7 +306,10 @@ class KebaCoordinator(DataUpdateCoordinator):
             current = self.max_current
             # Der letzte erfolgreiche Phasenbefehl zählt für die nächste
             # Auswahl, da phaseUsed noch den alten Modus melden kann.
-            current_phases = self.requested_phases or self.reported_phases
+            current_phases = self.selected_phases
+            phases, target_current = charging_target(
+                watts, self.single_phase_max, self.three_phase_max, current_phases
+            )
             if phases is not None and current is None:
                 raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
 
@@ -290,14 +361,22 @@ class KebaCoordinator(DataUpdateCoordinator):
             raise ValueError("Nur 1 oder 3 Phasen erlaubt")
 
         async with self._charging_lock:
+            await self.async_refresh()
             serial = self.wallbox.get("serialNumber")
-            if not serial:
-                raise HomeAssistantError("Keine Wallbox gefunden")
+            current = self.max_current
+            if not self.last_update_success or not serial or current is None:
+                raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
 
             self.charging_power_budget = None
             try:
-                # Wie im Original genügt beim manuellen Wechsel ein
-                # erfolgreicher POST. Dabei wird kein Strom erhöht.
+                # Bei einem manuellen Wechsel zuerst die Grenze des
+                # Zielmodus anwenden, falls das bisherige Limit höher ist.
+                limit = self._phase_current_limit(
+                    phases, self.single_phase_max, self.three_phase_max
+                )
+                if current > limit:
+                    await self._write_max_current(limit)
+                    await asyncio.sleep(CURRENT_SETTLE_SECONDS)
                 await self._request_phases(serial, phases)
                 self.requested_phases = phases
             finally:
@@ -331,6 +410,8 @@ class KebaCoordinator(DataUpdateCoordinator):
     async def set_max_current(self, current: int):
         """Bediene das Stromlimit über den manuellen Regler oder Pause-Button."""
         async with self._charging_lock:
+            if current != 0 and not MIN_CURRENT_MA <= current <= self.current_limit:
+                raise HomeAssistantError("Stromlimit liegt außerhalb des gültigen Bereichs")
             self.charging_power_budget = None
             try:
                 if current == 0:

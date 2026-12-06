@@ -10,8 +10,6 @@ from homeassistant.helpers.update_coordinator import (
 from .const import (
     CURRENT_STEP_MA,
     DOMAIN,
-    MAX_CHARGING_POWER_W,
-    MAX_CURRENT_MA,
     MIN_CURRENT_MA,
 )
 
@@ -48,10 +46,13 @@ class KebaMaxCurrentNumber(
         )
 
         self._attr_native_min_value = MIN_CURRENT_MA
-        self._attr_native_max_value = MAX_CURRENT_MA
         self._attr_native_step = CURRENT_STEP_MA
 
         self._attr_native_unit_of_measurement = "mA"
+
+    @property
+    def native_max_value(self):
+        return self.coordinator.current_limit
 
     @property
     def native_value(self):
@@ -87,7 +88,6 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
     _attr_name = "Wallbox Ladeleistungsgrenze"
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_native_min_value = 0
-    _attr_native_max_value = MAX_CHARGING_POWER_W
     _attr_native_step = 1
     _attr_mode = NumberMode.BOX
 
@@ -100,6 +100,10 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
             "manufacturer": "KEBA",
             "model": "KeContact P40",
         }
+
+    @property
+    def native_max_value(self):
+        return self.coordinator.max_charging_power
 
     @property
     def native_value(self):

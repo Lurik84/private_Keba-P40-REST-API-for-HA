@@ -1,0 +1,17 @@
+{
+  "options": {
+    "step": {
+      "init": {
+        "title": "Charging limits",
+        "data": {
+          "enable_22_kw": "Enable three-phase 22 kW",
+          "enable_20_a_single_phase": "Enable single-phase 20 A"
+        }
+      }
+    },
+    "error": {
+      "integration_not_loaded": "The integration is not loaded.",
+      "limit_update_failed": "The charging limit could not be applied."
+    }
+  }
+}

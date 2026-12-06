@@ -1,0 +1,17 @@
+{
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ladegrenzen",
+        "data": {
+          "enable_22_kw": "22 kW dreiphasig aktivieren",
+          "enable_20_a_single_phase": "20 A einphasig aktivieren"
+        }
+      }
+    },
+    "error": {
+      "integration_not_loaded": "Die Integration ist derzeit nicht geladen.",
+      "limit_update_failed": "Die Ladegrenze konnte nicht übernommen werden."
+    }
+  }
+}

@@ -1,21 +1,33 @@
 # Keba-P40-REST-API-for-HA
 
+## Version 2 testen
+
+Dieser Branch ist der Teststand für die erweiterten Ladegrenzen. Der [bisherige Teststand mit Statusanzeige und 0-W-Pause](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/49fbd7507c28ac1648d9ff8e3ff2f7d64643dbe9) lässt sich separat herunterladen. Beide Stände verwenden dieselbe Integrations-Domain. Installiere sie in derselben HA-Instanz nacheinander und starte HA nach jedem Dateiaustausch neu.
+
+Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Beide Optionen sind standardmäßig aus.
+
+| Option | Aus | Ein |
+| --- | ---: | ---: |
+| 22 kW dreiphasig aktivieren | 16.000 mA je Phase, nominal 11.040 W | 32.000 mA je Phase, nominal 22.080 W |
+| 20 A einphasig aktivieren | 16.000 mA, nominal 3.680 W | 20.000 mA, nominal 4.600 W |
+
+Der Wattregler passt seinen Eingabebereich an das dreiphasige Profil an. Der manuelle Stromregler berücksichtigt die Grenze des ausgewählten Phasenmodus. Die Optionen gelten unabhängig voneinander. Verwende nur Stromgrenzen, die für Wallbox, Installation und Anschluss freigegeben sind. Wenn du eine Grenze absenkst und das Stromlimit der Wallbox darüber liegt, senkt die Integration es beim Speichern.
+
 ## Ladeleistungsgrenze in Home Assistant
 
-Die Entität **Wallbox Ladeleistungsgrenze** nimmt ein Wattbudget von 0 bis 11.040 W entgegen. Eine PV-Automation setzt den Wert über `number.set_value` und bestimmt, wann der Überschuss stabil genug für eine Änderung ist. Die Integration wählt daraus die höchste nominale Ladestufe innerhalb des Budgets.
+Die Entität **Wallbox Ladeleistungsgrenze** nimmt je nach dreiphasigem Profil ein Wattbudget bis 11.040 oder 22.080 W entgegen. Eine PV-Automation setzt den Wert über `number.set_value` und bestimmt, wann der Überschuss stabil genug für eine Änderung ist. Die Integration wählt daraus die höchste nominale Ladestufe innerhalb des Budgets.
 
 - Unter **1.380 W** setzt die Integration das Stromlimit auf **0 mA**.
-- Von **1.380 bis 4.139 W** lädt die Wallbox einphasig, maximal mit 3.680 W.
-- Ab **4.140 W** wählt die Integration drei Phasen.
+- Bei **16 A einphasig** liegt der Wechsel auf drei Phasen bei **4.140 W**. Bei **20 A einphasig** vergleicht die Integration die verfügbaren Stufen beider Modi. Bei gleicher Leistung bleibt sie bei der aktuellen Phasenzahl.
 - Die Umrechnung verwendet **230 V Nennspannung** und **500-mA-Schritte pro Phase**. Für die tatsächlich gemessene Ladeleistung gibt es den Sensor **Wallbox Leistung** in kW.
 - Beim Wechsel auf eine Phase senkt die Integration das Stromlimit bei Bedarf zuerst auf **6.000 mA**. Beim Wechsel auf drei Phasen senkt sie bei Bedarf auf den Zielstrom. Nach dem Absenken wartet sie 10 Sekunden, bevor sie den Phasenwechsel anfordert. Eine bestehende 0-mA-Pause bleibt bis zum Setzen des Zielstroms bestehen. Nach erfolgreicher REST-Antwort wartet sie 30 Sekunden, bevor sie eine nötige Stromerhöhung vornimmt. Die P40 pausiert beim Umschalten kurz und setzt eine freigegebene Ladung selbstständig fort. Die Wartezeit gibt der Box Zeit zum Umschalten. Falls die Box trotz erfolgreicher Antwort auf der bisherigen Phasenzahl bleibt, kann die tatsächliche Ladeleistung vom Budget abweichen.
 - **Wallbox Phasenauswahl** zeigt die zuletzt angeforderte Auswahl für manuelle und automatische Wechsel. Nach einem Neustart dient die gemeldete Phasenzahl als Ausgangswert. Die Attribute `gemeldete_phasen` und `phase_used` zeigen die Rückmeldung der Wallbox. An **Wallbox Strom L1**, **L2** und **L3** siehst du während einer Ladung, auf welchen Phasen tatsächlich Strom fließt.
 - **Wallbox Ladesteuerung** zeigt während der Wartezeit „Strom abgesenkt – Phasenwechsel folgt“ oder „Schaltet auf 1 Phase um“ bzw. „Schaltet auf 3 Phasen um“. Danach zeigt der Sensor wieder den Ladezustand der Box. Messwerte und der gemeldete Phasenwert aktualisieren sich, sobald neue Daten vorliegen.
 - Die Watt-Entität zeigt das zuletzt erfolgreich gesetzte Budget. Bei einer per Integration ausgelösten Ladepause zeigt sie **0 W**, sobald die Box das Stromlimit akzeptiert. Meldet die Box `SUSPENDED` und es wurde kein Budget gesetzt, zeigt sie ebenfalls 0 W. Ein vorhandenes positives Budget bleibt bei einer extern ausgelösten Pause sichtbar. Die tatsächlich gemessene Leistung steht weiterhin im Leistungssensor.
 
-Der Phasenwechsel **1 → 3 und 3 → 1** wurde an einer **KEBA P40 Pro** mit angeschlossenem Fahrzeug und laufendem Ladevorgang **ID 7** erfolgreich getestet. Der Gerätetest bezog sich auf die Umschaltlogik mit 10 und 30 Sekunden Wartezeit.
+Der Phasenwechsel **1 → 3 und 3 → 1** wurde an einer **KEBA P40 Pro** mit angeschlossenem Fahrzeug und laufendem Ladevorgang **ID 7** erfolgreich getestet. Der Gerätetest bezog sich auf die bisherige Umschaltlogik mit 10 und 30 Sekunden Wartezeit. Die erweiterten Stromgrenzen sind ein separater Testschritt.
 
-### Nominale Ladestufen bei 230 V
+### Nominale Ladestufen im Standardprofil bei 230 V
 
 Das Stromlimit gilt pro Phase. Zwischen 3.680 W (einphasig) und 4.140 W (dreiphasig) ist 3.680 W die höchste verfügbare Stufe innerhalb des Budgets.
 

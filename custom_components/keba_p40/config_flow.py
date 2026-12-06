@@ -2,11 +2,18 @@ import voluptuous as vol
 import aiohttp
 
 from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 
-DOMAIN = "keba_p40"
+from .const import CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, DOMAIN
 
 
 class Flow(config_entries.ConfigFlow, domain=DOMAIN):
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return KebaPowerOptionsFlow()
+
     async def async_step_user(self, user_input=None):
         errors = {}
 
@@ -46,3 +53,36 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
 
         except Exception:
             return False
+
+
+class KebaPowerOptionsFlow(config_entries.OptionsFlow):
+    async def async_step_init(self, user_input=None):
+        errors = {}
+        values = self.config_entry.options if user_input is None else user_input
+        if user_input is not None:
+            coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+            if coordinator is None:
+                errors["base"] = "integration_not_loaded"
+            else:
+                try:
+                    await coordinator.set_power_limits(
+                        user_input[CONF_ENABLE_22_KW], user_input[CONF_ENABLE_20_A_SINGLE_PHASE]
+                    )
+                except (HomeAssistantError, aiohttp.ClientError, TimeoutError):
+                    errors["base"] = "limit_update_failed"
+                else:
+                    return self.async_create_entry(
+                        title="", data={**self.config_entry.options, **user_input}
+                    )
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(CONF_ENABLE_22_KW, default=values.get(CONF_ENABLE_22_KW, False)): bool,
+                vol.Required(
+                    CONF_ENABLE_20_A_SINGLE_PHASE,
+                    default=values.get(CONF_ENABLE_20_A_SINGLE_PHASE, False),
+                ): bool,
+            }),
+            errors=errors,
+        )
