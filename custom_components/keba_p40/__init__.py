@@ -86,6 +86,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.expiry = 0
         self._charging_lock = asyncio.Lock()
         self.charging_power_budget = None
+        self.requested_phases = None
 
         super().__init__(
             hass,
@@ -240,11 +241,15 @@ class KebaCoordinator(DataUpdateCoordinator):
                     if current > target_current:
                         await self._write_max_current(target_current)
                         current = target_current
-                    await self._switch_phases(serial, phases)
+                    await self._request_phases(serial, phases)
+                    self.requested_phases = None
+                    await self._wait_for_phases(serial, phases)
 
                 # Eine nötige Erhöhung erst nach bestätigter Umschaltung senden.
                 if current != target_current:
                     await self._write_max_current(target_current)
+                if phases is not None:
+                    self.requested_phases = None
                 self.charging_power_budget = watts
             finally:
                 # Auch einen teilweise ausgeführten Auftrag in HA sichtbar machen.
@@ -261,50 +266,66 @@ class KebaCoordinator(DataUpdateCoordinator):
 
             self.charging_power_budget = None
             try:
-                await self._switch_phases(serial, phases)
+                # Wie im Original genügt beim manuellen Wechsel ein
+                # erfolgreicher POST. Dabei wird kein Strom erhöht.
+                await self._request_phases(serial, phases)
+                self.requested_phases = phases
             finally:
                 await self.async_refresh()
 
-    async def _switch_phases(self, serial: str, phases: int):
+    async def _request_phases(self, serial: str, phases: int):
         if not self.token or time.time() > self.expiry:
             await self._get_token()
 
-        url = f"https://{self.host}:8443/v2/wallboxes/{serial}"
+        url = (
+            f"https://{self.host}:8443/v2/wallboxes/{serial}"
+            f"/phase-toggle?numberOfPhases={phases}"
+        )
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/json",
         }
-
         try:
             async with asyncio.timeout(PHASE_SWITCH_TIMEOUT):
-                async with self.session.post(
-                    f"{url}/phase-toggle",
-                    params={"numberOfPhases": phases},
-                    headers=headers,
-                    ssl=False,
-                ) as response:
+                async with self.session.post(url, headers=headers, ssl=False) as response:
                     if response.status not in (200, 204):
                         detail = await response.text()
                         raise HomeAssistantError(
                             f"Phasenumschaltung fehlgeschlagen: {response.status} {detail}"
                         )
+        except TimeoutError as err:
+            raise HomeAssistantError(
+                f"Keine REST-Antwort auf den Wechsel zu {phases} Phase(n)"
+            ) from err
 
-                # Die REST-Antwort bestätigt den Befehl. Die P40 braucht
-                # einige Sekunden, bis sie die Zielphasenzahl zurückmeldet.
+    async def _wait_for_phases(self, serial: str, phases: int):
+        """Bestätige die Zielphasenzahl für die Wattsteuerung."""
+        url = f"https://{self.host}:8443/v2/wallboxes/{serial}"
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/json",
+        }
+        last_phase = None
+        last_state = None
+        try:
+            async with asyncio.timeout(PHASE_SWITCH_TIMEOUT):
                 while True:
                     async with self.session.get(url, headers=headers, ssl=False) as response:
-                        if response.status != 200:
+                        if response.status not in (200, 202):
                             raise HomeAssistantError(
                                 f"Phasenabfrage fehlgeschlagen: {response.status}"
                             )
                         wallbox = await response.json()
 
-                    if PHASE_COUNTS.get(wallbox.get("phaseUsed")) == phases:
+                    last_phase = wallbox.get("phaseUsed")
+                    last_state = wallbox.get("state")
+                    if PHASE_COUNTS.get(last_phase) == phases:
                         return
                     await asyncio.sleep(PHASE_POLL_INTERVAL)
         except TimeoutError as err:
             raise HomeAssistantError(
-                f"Wallbox hat die Umschaltung auf {phases} Phase(n) nicht bestätigt"
+                f"Wallbox hat die Umschaltung auf {phases} Phase(n) nicht bestätigt "
+                f"(zuletzt phaseUsed={last_phase!r}, state={last_state!r})"
             ) from err
 
     async def set_max_current(self, current: int):

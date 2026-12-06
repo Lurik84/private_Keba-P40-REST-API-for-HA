@@ -9,6 +9,7 @@ Die Entität **Wallbox Ladeleistungsgrenze** nimmt ein Wattbudget von 0 bis 11.0
 - Ab **4.140 W** wählt die Integration drei Phasen.
 - Die Umrechnung verwendet **230 V Nennspannung** und **500-mA-Schritte pro Phase**. Für die tatsächlich gemessene Ladeleistung gibt es den Sensor **Wallbox Leistung** in kW.
 - Beim Phasenwechsel senkt die Integration bei Bedarf zuerst das Stromlimit und wartet auf die Bestätigung der Zielphasenzahl. Eine nötige Stromerhöhung folgt danach. Die P40 pausiert beim Umschalten kurz und setzt eine freigegebene Ladung selbstständig fort.
+- Die manuelle Auswahl **Wallbox Phasen** zeigt nach einem erfolgreichen REST-Aufruf den angeforderten Modus. Ob die Wallbox tatsächlich umgeschaltet hat, siehst du während des Ladens am Strom auf L1, L2 und L3.
 - Die Watt-Entität zeigt das zuletzt erfolgreich gesetzte Budget. Nach einem Neustart oder einer manuellen Änderung von Strom oder Phasen wird das Budget erst beim nächsten Setzen wieder angezeigt.
 
 ### Nominale Ladestufen bei 230 V

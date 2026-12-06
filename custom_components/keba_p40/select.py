@@ -28,8 +28,9 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self):
-        # Die Rückmeldung gilt auch bei Änderungen durch die Wattsteuerung.
-        return {1: "1-phasig", 3: "3-phasig"}.get(self.coordinator.reported_phases)
+        # Nach manueller Auswahl zeigt HA den angeforderten Modus.
+        phases = self.coordinator.requested_phases or self.coordinator.reported_phases
+        return {1: "1-phasig", 3: "3-phasig"}.get(phases)
 
     async def async_select_option(self, option: str):
         await self.coordinator.set_phases({"1-phasig": 1, "3-phasig": 3}[option])
