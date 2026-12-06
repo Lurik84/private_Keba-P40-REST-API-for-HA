@@ -10,6 +10,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
         KebaStartChargingButton(coordinator, entry),
         KebaStopChargingButton(coordinator, entry),
+        KebaPauseChargingButton(coordinator, entry),
     ])
 
 
@@ -63,3 +64,17 @@ class KebaStopChargingButton(BaseKebaButton):
     async def async_press(self):
         if self.serial:
             await self.coordinator.stop_charging()
+
+
+class KebaPauseChargingButton(BaseKebaButton):
+
+    _attr_name = "Laden pausieren"
+    _attr_icon = "mdi:pause-circle"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_pause_charging"
+
+    async def async_press(self):
+        if self.serial:
+            await self.coordinator.set_max_current(0)
