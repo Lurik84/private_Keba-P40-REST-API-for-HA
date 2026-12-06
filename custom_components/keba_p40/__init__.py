@@ -1,21 +1,44 @@
+import asyncio
 import logging
 import time
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .const import (
+    CURRENT_STEP_MA,
+    DOMAIN,
+    MAX_CHARGING_POWER_W,
+    MAX_CURRENT_MA,
+    MIN_CURRENT_MA,
+    NOMINAL_VOLTAGE,
+    PHASE_COUNTS,
+)
 from .migrations import async_run_migrations
 
-DOMAIN = "keba_p40"
+PHASE_SWITCH_TIMEOUT = 30
+PHASE_POLL_INTERVAL = 1
 PLATFORMS = ["sensor", "binary_sensor", "select", "number", "button"]
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def charging_target(watts: int) -> tuple[int | None, int]:
+    """Runde die nominale Ladeleistung auf eine 500-mA-Stufe ab."""
+    if watts * 1_000 < NOMINAL_VOLTAGE * MIN_CURRENT_MA:
+        # Für eine Ladepause muss die Phasenzahl nicht geändert werden.
+        return None, 0
+
+    phases = 3 if watts * 1_000 >= 3 * NOMINAL_VOLTAGE * MIN_CURRENT_MA else 1
+    steps = watts * 1_000 // (phases * NOMINAL_VOLTAGE * CURRENT_STEP_MA)
+    return phases, min(MAX_CURRENT_MA, steps * CURRENT_STEP_MA)
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
@@ -61,6 +84,8 @@ class KebaCoordinator(DataUpdateCoordinator):
 
         self.token = None
         self.expiry = 0
+        self._charging_lock = asyncio.Lock()
+        self.charging_power_budget = None
 
         super().__init__(
             hass,
@@ -170,50 +195,128 @@ class KebaCoordinator(DataUpdateCoordinator):
         }
 
 
-    async def set_phases(self, phases: int):
-        """Set charging phases via phase-toggle endpoint."""
+    @property
+    def wallbox(self):
+        wallboxes = (self.data or {}).get("wallboxes") or []
+        return wallboxes[0] if wallboxes else {}
 
+    @property
+    def reported_phases(self):
+        return PHASE_COUNTS.get(self.wallbox.get("phaseUsed"))
+
+    @property
+    def max_current(self):
+        for config in (self.data or {}).get("configs") or []:
+            if config.get("key") == "max_available_current":
+                try:
+                    return int(config.get("value"))
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    async def set_charging_power(self, watts: int):
+        """Setze die Wattgrenze innerhalb der von DKV freigegebenen Sitzung."""
+        if not 0 <= watts <= MAX_CHARGING_POWER_W:
+            raise HomeAssistantError("Wattbudget liegt außerhalb des gültigen Bereichs")
+
+        phases, target_current = charging_target(watts)
+        async with self._charging_lock:
+            # Auch Änderungen außerhalb von Home Assistant berücksichtigen.
+            await self.async_refresh()
+            serial = self.wallbox.get("serialNumber")
+            if not self.last_update_success or not serial:
+                raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
+
+            current = self.max_current
+            current_phases = self.reported_phases
+            if phases is not None and (current is None or current_phases is None):
+                raise HomeAssistantError("Stromlimit oder Phasenzahl konnte nicht gelesen werden")
+
+            self.charging_power_budget = None
+            try:
+                if phases is not None and phases != current_phases:
+                    # Beim Umschalten darf die Wallbox höchstens mit dem
+                    # Zielstrom wieder anlaufen. Eine 0-mA-Pause bleibt bestehen.
+                    if current > target_current:
+                        await self._write_max_current(target_current)
+                        current = target_current
+                    await self._switch_phases(serial, phases)
+
+                # Eine nötige Erhöhung erst nach bestätigter Umschaltung senden.
+                if current != target_current:
+                    await self._write_max_current(target_current)
+                self.charging_power_budget = watts
+            finally:
+                # Auch einen teilweise ausgeführten Auftrag in HA sichtbar machen.
+                await self.async_refresh()
+
+    async def set_phases(self, phases: int):
+        if phases not in (1, 3):
+            raise ValueError("Nur 1 oder 3 Phasen erlaubt")
+
+        async with self._charging_lock:
+            serial = self.wallbox.get("serialNumber")
+            if not serial:
+                raise HomeAssistantError("Keine Wallbox gefunden")
+
+            self.charging_power_budget = None
+            try:
+                await self._switch_phases(serial, phases)
+            finally:
+                await self.async_refresh()
+
+    async def _switch_phases(self, serial: str, phases: int):
         if not self.token or time.time() > self.expiry:
             await self._get_token()
 
-        wallboxes = self.data.get("wallboxes") or []
-
-        if not wallboxes:
-            raise UpdateFailed("Keine Wallbox gefunden")
-
-        wallbox = wallboxes[0]
-        serial = wallbox.get("serialNumber")
-
-        if phases not in [1, 3]:
-            raise ValueError("Nur 1 oder 3 Phasen erlaubt")
-
-        # Der Parameter wird als Query-String an die URL angehängt
-        url = f"https://{self.host}:8443/v2/wallboxes/{serial}/phase-toggle?numberOfPhases={phases}"
-
+        url = f"https://{self.host}:8443/v2/wallboxes/{serial}"
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/json",
         }
 
-        # Wechsel von PUT auf POST und Entfernen des json-Parameters
-        async with self.session.post(
-            url,
-            headers=headers,
-            ssl=False,
-        ) as resp:
+        try:
+            async with asyncio.timeout(PHASE_SWITCH_TIMEOUT):
+                async with self.session.post(
+                    f"{url}/phase-toggle",
+                    params={"numberOfPhases": phases},
+                    headers=headers,
+                    ssl=False,
+                ) as response:
+                    if response.status not in (200, 204):
+                        detail = await response.text()
+                        raise HomeAssistantError(
+                            f"Phasenumschaltung fehlgeschlagen: {response.status} {detail}"
+                        )
 
-            if resp.status not in [200, 204]:
-                text = await resp.text()
-                raise UpdateFailed(
-                    f"Phasenumschaltung fehlgeschlagen: {resp.status} {text}"
-                )
+                # Die REST-Antwort bestätigt den Befehl. Die P40 braucht
+                # einige Sekunden, bis sie die Zielphasenzahl zurückmeldet.
+                while True:
+                    async with self.session.get(url, headers=headers, ssl=False) as response:
+                        if response.status != 200:
+                            raise HomeAssistantError(
+                                f"Phasenabfrage fehlgeschlagen: {response.status}"
+                            )
+                        wallbox = await response.json()
 
-        await self.async_request_refresh()
+                    if PHASE_COUNTS.get(wallbox.get("phaseUsed")) == phases:
+                        return
+                    await asyncio.sleep(PHASE_POLL_INTERVAL)
+        except TimeoutError as err:
+            raise HomeAssistantError(
+                f"Wallbox hat die Umschaltung auf {phases} Phase(n) nicht bestätigt"
+            ) from err
 
-        
     async def set_max_current(self, current: int):
-        """Set max available current."""
+        """Bediene das Stromlimit über den manuellen Regler oder Pause-Button."""
+        async with self._charging_lock:
+            self.charging_power_budget = None
+            try:
+                await self._write_max_current(current)
+            finally:
+                await self.async_refresh()
 
+    async def _write_max_current(self, current: int):
         if not self.token or time.time() > self.expiry:
             await self._get_token()
 
@@ -221,13 +324,9 @@ class KebaCoordinator(DataUpdateCoordinator):
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
         }
-
         payload = {
             "configs": [
-                {
-                    "key": "max_available_current",
-                    "value": str(current),
-                }
+                {"key": "max_available_current", "value": str(current)},
             ]
         }
 
@@ -236,19 +335,13 @@ class KebaCoordinator(DataUpdateCoordinator):
             headers=headers,
             json=payload,
             ssl=False,
-        ) as resp:
-
-            if resp.status not in [200, 204]:
-
-                text = await resp.text()
-
-                raise UpdateFailed(
-                    f"Stromlimit setzen fehlgeschlagen: "
-                    f"{resp.status} {text}"
+        ) as response:
+            if response.status not in (200, 204):
+                detail = await response.text()
+                raise HomeAssistantError(
+                    f"Stromlimit setzen fehlgeschlagen: {response.status} {detail}"
                 )
 
-        await self.async_request_refresh()
-        
     async def start_charging(self):
         if not self.token or time.time() > self.expiry:
             await self._get_token()

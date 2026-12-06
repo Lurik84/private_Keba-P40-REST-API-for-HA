@@ -1,4 +1,3 @@
-import asyncio
 from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -26,31 +25,14 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
             "1-phasig",
             "3-phasig",
         ]
-        
-        # Wir starten standardmäßig mit der Anzeige "3-phasig"
-        self._current_displayed_option = "3-phasig"
-
-    @property
-    def wallbox(self):
-        data = self.coordinator.data or {}
-        wallboxes = data.get("wallboxes") or []
-        return wallboxes[0] if wallboxes else {}
 
     @property
     def current_option(self):
-        # Zeigt immer den lokal gespeicherten Zustand an
-        return self._current_displayed_option
+        # Die Rückmeldung gilt auch bei Änderungen durch die Wattsteuerung.
+        return {1: "1-phasig", 3: "3-phasig"}.get(self.coordinator.reported_phases)
 
     async def async_select_option(self, option: str):
-        # Erzwingt das Senden, selbst wenn die Option optisch bereits ausgewählt war
-        if option == "1-phasig":
-            await self.coordinator.set_phases(1)
-        elif option == "3-phasig":
-            await self.coordinator.set_phases(3)
-
-        # Zustand für die Anzeige aktualisieren
-        self._current_displayed_option = option
-        self.async_write_ha_state()
+        await self.coordinator.set_phases({"1-phasig": 1, "3-phasig": 3}[option])
 
     @property
     def available(self):

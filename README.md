@@ -1,5 +1,52 @@
 # Keba-P40-REST-API-for-HA
 
+## Ladeleistungsgrenze in Home Assistant
+
+Die Entität **Wallbox Ladeleistungsgrenze** nimmt ein Wattbudget von 0 bis 11.040 W entgegen. Eine PV-Automation setzt den Wert über `number.set_value` und bestimmt, wann der Überschuss stabil genug für eine Änderung ist. Die Integration wählt daraus die höchste nominale Ladestufe innerhalb des Budgets.
+
+- Unter **1.380 W** setzt die Integration das Stromlimit auf **0 mA**.
+- Von **1.380 bis 4.139 W** lädt die Wallbox einphasig, maximal mit 3.680 W.
+- Ab **4.140 W** wählt die Integration drei Phasen.
+- Die Umrechnung verwendet **230 V Nennspannung** und **500-mA-Schritte pro Phase**. Für die tatsächlich gemessene Ladeleistung gibt es den Sensor **Wallbox Leistung** in kW.
+- Beim Phasenwechsel senkt die Integration bei Bedarf zuerst das Stromlimit und wartet auf die Bestätigung der Zielphasenzahl. Eine nötige Stromerhöhung folgt danach. Die P40 pausiert beim Umschalten kurz und setzt eine freigegebene Ladung selbstständig fort.
+- Die Watt-Entität zeigt das zuletzt erfolgreich gesetzte Budget. Nach einem Neustart oder einer manuellen Änderung von Strom oder Phasen wird das Budget erst beim nächsten Setzen wieder angezeigt.
+
+### Nominale Ladestufen bei 230 V
+
+Das Stromlimit gilt pro Phase. Zwischen 3.680 W (einphasig) und 4.140 W (dreiphasig) ist 3.680 W die höchste verfügbare Stufe innerhalb des Budgets.
+
+| Stromlimit pro Phase (mA) | 1 Phase (W) | 3 Phasen (W) |
+| ---: | ---: | ---: |
+| 6.000 | 1.380 | 4.140 |
+| 6.500 | 1.495 | 4.485 |
+| 7.000 | 1.610 | 4.830 |
+| 7.500 | 1.725 | 5.175 |
+| 8.000 | 1.840 | 5.520 |
+| 8.500 | 1.955 | 5.865 |
+| 9.000 | 2.070 | 6.210 |
+| 9.500 | 2.185 | 6.555 |
+| 10.000 | 2.300 | 6.900 |
+| 10.500 | 2.415 | 7.245 |
+| 11.000 | 2.530 | 7.590 |
+| 11.500 | 2.645 | 7.935 |
+| 12.000 | 2.760 | 8.280 |
+| 12.500 | 2.875 | 8.625 |
+| 13.000 | 2.990 | 8.970 |
+| 13.500 | 3.105 | 9.315 |
+| 14.000 | 3.220 | 9.660 |
+| 14.500 | 3.335 | 10.005 |
+| 15.000 | 3.450 | 10.350 |
+| 15.500 | 3.565 | 10.695 |
+| 16.000 | 3.680 | 11.040 |
+
+## Laden pausieren (Suspend)
+
+Der Button **Laden pausieren** setzt `max_available_current` auf **0 mA**. Die Ladung pausiert, und zum Fortsetzen einer weiterhin freigegebenen Sitzung genügt bei der getesteten P40 Pro wieder ein positives Stromlimit ab 6.000 mA. Das geht über den Stromregler oder über die Ladeleistungsgrenze.
+
+Bei einer **DKV-gebundenen Wallbox** erfolgt die Freigabe weiterhin per RFID-Karte oder DKV-Portal. Die Wattsteuerung verwendet Stromlimit und Phasenwechsel. Sie löst keine Ladefreigabe aus.
+
+## REST-API
+
 Hier noch die Basic Infos was passiert, falls jemand mehr Infos benötigt.....
 
 Die Beschreibung der REST API ist auf jeder Wallbox selbst über folgenden Link zu erreichen:

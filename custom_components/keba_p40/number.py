@@ -1,11 +1,19 @@
 from homeassistant.components.number import (
     NumberEntity,
+    NumberMode,
 )
+from homeassistant.const import UnitOfPower
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
 )
 
-from .const import DOMAIN
+from .const import (
+    CURRENT_STEP_MA,
+    DOMAIN,
+    MAX_CHARGING_POWER_W,
+    MAX_CURRENT_MA,
+    MIN_CURRENT_MA,
+)
 
 
 async def async_setup_entry(
@@ -17,6 +25,7 @@ async def async_setup_entry(
 
     async_add_entities([
         KebaMaxCurrentNumber(coordinator, entry),
+        KebaChargingPowerNumber(coordinator, entry),
     ])
 
 
@@ -38,33 +47,16 @@ class KebaMaxCurrentNumber(
             "Wallbox Maximalstrom"
         )
 
-        self._attr_native_min_value = 6000
-        self._attr_native_max_value = 16000
-        self._attr_native_step = 500
+        self._attr_native_min_value = MIN_CURRENT_MA
+        self._attr_native_max_value = MAX_CURRENT_MA
+        self._attr_native_step = CURRENT_STEP_MA
 
         self._attr_native_unit_of_measurement = "mA"
 
     @property
-    def configs(self):
-        data = self.coordinator.data or {}
-        return data.get("configs") or []
-
-    @property
     def native_value(self):
-
-        for config in self.configs:
-
-            if (
-                config.get("key")
-                == "max_available_current"
-            ):
-
-                try:
-                    return int(config.get("value"))
-                except Exception:
-                    return 6000
-
-        return 6000
+        current = self.coordinator.max_current
+        return MIN_CURRENT_MA if current is None else current
 
     async def async_set_native_value(
         self,
@@ -89,3 +81,30 @@ class KebaMaxCurrentNumber(
             "manufacturer": "KEBA",
             "model": "KeContact P40",
         }
+
+
+class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
+    _attr_name = "Wallbox Ladeleistungsgrenze"
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_native_min_value = 0
+    _attr_native_max_value = MAX_CHARGING_POWER_W
+    _attr_native_step = 1
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_charging_power_limit"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": "KEBA P40 Wallbox",
+            "manufacturer": "KEBA",
+            "model": "KeContact P40",
+        }
+
+    @property
+    def native_value(self):
+        # Zeigt das angeforderte Budget, nicht die gemessene Leistung.
+        return self.coordinator.charging_power_budget
+
+    async def async_set_native_value(self, value: float):
+        await self.coordinator.set_charging_power(int(value))

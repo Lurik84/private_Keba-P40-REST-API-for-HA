@@ -1,1 +1,19 @@
 DOMAIN = "keba_p40"
+
+NOMINAL_VOLTAGE = 230
+MIN_CURRENT_MA = 6_000
+MAX_CURRENT_MA = 16_000
+CURRENT_STEP_MA = 500
+MAX_CHARGING_POWER_W = 3 * NOMINAL_VOLTAGE * MAX_CURRENT_MA // 1_000
+
+PHASE_COUNTS = {
+    "L1": 1,
+    "L2": 1,
+    "L3": 1,
+    "L1_L2_L3": 3,
+    "L2_L3_L1": 3,
+    "L3_L1_L2": 3,
+    "L1_L3_L2": 3,
+    "L2_L1_L3": 3,
+    "L3_L2_L1": 3,
+}
