@@ -15,6 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
         KebaSerialNumSensor(coordinator, entry),
         KebaStateSensor(coordinator, entry),
+        KebaChargingControlSensor(coordinator, entry),
         KebaPhaseSelectionSensor(coordinator, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
@@ -89,6 +90,33 @@ class KebaStateSensor(BaseSensor):
     @property
     def native_value(self):
         return self.wb.get("state", "unknown")
+
+
+class KebaChargingControlSensor(BaseSensor):
+    _attr_name = "Wallbox Ladesteuerung"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_charging_control"
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and bool(self.wb)
+
+    @property
+    def native_value(self):
+        progress = self.coordinator.charging_progress
+        if progress is not None:
+            return progress
+
+        state = self.wb.get("state")
+        if state == "SUSPENDED":
+            return "Laden pausiert"
+        if state == "CHARGING":
+            if self.coordinator.charging_power_budget == 0:
+                return "Ladepause angefordert"
+            return "Lädt"
+        return "Bereit" if state in ("IDLE", "READY_FOR_CHARGING") else state
 
 
 class KebaPhaseSelectionSensor(BaseSensor):

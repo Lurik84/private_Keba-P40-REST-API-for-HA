@@ -104,7 +104,11 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
     @property
     def native_value(self):
         # Zeigt das angeforderte Budget, nicht die gemessene Leistung.
-        return self.coordinator.charging_power_budget
+        budget = self.coordinator.charging_power_budget
+        if budget is None and self.coordinator.charging_progress is None:
+            if self.coordinator.wallbox.get("state") == "SUSPENDED":
+                return 0
+        return budget
 
     async def async_set_native_value(self, value: float):
         await self.coordinator.set_charging_power(int(value))

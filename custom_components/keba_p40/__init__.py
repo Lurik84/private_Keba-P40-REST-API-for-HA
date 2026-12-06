@@ -88,6 +88,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self._charging_lock = asyncio.Lock()
         self.charging_power_budget = None
         self.requested_phases = None
+        self.charging_progress = None
 
         super().__init__(
             hass,
@@ -216,6 +217,11 @@ class KebaCoordinator(DataUpdateCoordinator):
                     return None
         return None
 
+    def _set_charging_progress(self, progress: str | None):
+        self.charging_progress = progress
+        # Die Anzeige aktualisieren, ohne auf den nächsten REST-Poll zu warten.
+        self.async_update_listeners()
+
     async def set_charging_power(self, watts: int):
         """Setze die Wattgrenze innerhalb der von DKV freigegebenen Sitzung."""
         if not 0 <= watts <= MAX_CHARGING_POWER_W:
@@ -236,8 +242,9 @@ class KebaCoordinator(DataUpdateCoordinator):
             if phases is not None and current is None:
                 raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
 
-            self.charging_power_budget = None
             try:
+                if target_current == 0:
+                    self._set_charging_progress("Ladepause angefordert")
                 if phases is not None and phases != current_phases:
                     # Beim Wechsel auf eine Phase zuerst auf Mindeststrom
                     # absenken. Eine laufende 0-mA-Pause bleibt bestehen.
@@ -245,9 +252,14 @@ class KebaCoordinator(DataUpdateCoordinator):
                     if current > switch_current:
                         await self._write_max_current(switch_current)
                         current = switch_current
+                        self._set_charging_progress("Strom abgesenkt – Phasenwechsel folgt")
                         await asyncio.sleep(CURRENT_SETTLE_SECONDS)
+                    self._set_charging_progress(
+                        "Schaltet auf 1 Phase um" if phases == 1 else "Schaltet auf 3 Phasen um"
+                    )
                     await self._request_phases(serial, phases)
                     self.requested_phases = phases
+                    self.async_update_listeners()
                     # Die P40 pausiert kurz. phaseUsed kann der Umschaltung
                     # hinterherlaufen und dient hier nur als Statusanzeige.
                     await asyncio.sleep(PHASE_SWITCH_SETTLE_SECONDS)
@@ -257,10 +269,21 @@ class KebaCoordinator(DataUpdateCoordinator):
                     await self._write_max_current(target_current)
                 if phases is not None:
                     self.requested_phases = phases
-                self.charging_power_budget = watts
+                self.charging_power_budget = watts if target_current else 0
+                if target_current:
+                    self._set_charging_progress("Zielstrom gesetzt")
+                else:
+                    self.async_update_listeners()
+            except (Exception, asyncio.CancelledError):
+                # Die Wallbox kann einen Teil der Befehle übernommen haben.
+                self.charging_power_budget = None
+                raise
             finally:
                 # Auch einen teilweise ausgeführten Auftrag in HA sichtbar machen.
-                await self.async_refresh()
+                try:
+                    await self.async_refresh()
+                finally:
+                    self._set_charging_progress(None)
 
     async def set_phases(self, phases: int):
         if phases not in (1, 3):
@@ -310,9 +333,17 @@ class KebaCoordinator(DataUpdateCoordinator):
         async with self._charging_lock:
             self.charging_power_budget = None
             try:
+                if current == 0:
+                    self._set_charging_progress("Ladepause angefordert")
                 await self._write_max_current(current)
+                if current == 0:
+                    self.charging_power_budget = 0
+                    self.async_update_listeners()
             finally:
-                await self.async_refresh()
+                try:
+                    await self.async_refresh()
+                finally:
+                    self._set_charging_progress(None)
 
     async def _write_max_current(self, current: int):
         if not self.token or time.time() > self.expiry:
