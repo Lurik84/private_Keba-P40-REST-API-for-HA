@@ -28,7 +28,7 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self):
-        # Nach manueller Auswahl zeigt HA den angeforderten Modus.
+        # Nach einer Auswahl zeigt HA den zuletzt angeforderten Modus.
         phases = self.coordinator.requested_phases or self.coordinator.reported_phases
         return {1: "1-phasig", 3: "3-phasig"}.get(phases)
 

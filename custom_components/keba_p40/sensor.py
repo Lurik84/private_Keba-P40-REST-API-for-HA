@@ -15,6 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
         KebaSerialNumSensor(coordinator, entry),
         KebaStateSensor(coordinator, entry),
+        KebaPhaseSelectionSensor(coordinator, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
         KebaPowerSensor(coordinator, entry),
@@ -88,6 +89,33 @@ class KebaStateSensor(BaseSensor):
     @property
     def native_value(self):
         return self.wb.get("state", "unknown")
+
+
+class KebaPhaseSelectionSensor(BaseSensor):
+    _attr_name = "Wallbox Phasenauswahl"
+    _attr_icon = "mdi:sine-wave"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_phase_selection"
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and bool(self.wb)
+
+    @property
+    def native_value(self):
+        # Zeigt die zuletzt angeforderte Auswahl. Nach einem Neustart
+        # dient der von der Box gemeldete Wert als Ausgangspunkt.
+        phases = self.coordinator.requested_phases or self.coordinator.reported_phases
+        return {1: "1-phasig", 3: "3-phasig"}.get(phases)
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            "gemeldete_phasen": self.coordinator.reported_phases,
+            "phase_used": self.wb.get("phaseUsed"),
+        }
 
 
 class KebaPVState(BaseSensor):
