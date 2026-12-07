@@ -1,5 +1,9 @@
 # Keba-P40-REST-API-for-HA
 
+> **Experimenteller Test-Fork für Home Assistant.** Die Änderungen sind ausschließlich für Tests in einer Testumgebung gedacht und für Produktivsysteme ungeeignet.
+
+Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
+
 ## Ladeleistungsgrenze in Home Assistant
 
 Die Entität **Wallbox Ladeleistungsgrenze** nimmt ein Wattbudget von 0 bis 11.040 W entgegen. Eine PV-Automation setzt den Wert über `number.set_value` und bestimmt, wann der Überschuss stabil genug für eine Änderung ist. Die Integration wählt daraus die höchste nominale Ladestufe innerhalb des Budgets.
