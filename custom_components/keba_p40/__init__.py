@@ -41,6 +41,14 @@ def charging_target(
     if watts * 1_000 < NOMINAL_VOLTAGE * MIN_CURRENT_MA:
         return None, 0
 
+    # Die runden Profilangaben 11 und 22 kW stehen für ihre
+    # Nennleistung bei 230 V. Das kurze Intervall bleibt monoton.
+    for label_w, rated_current in ((11_000, MAX_CURRENT_MA), (22_000, MAX_THREE_PHASE_CURRENT_MA)):
+        rated_w = 3 * NOMINAL_VOLTAGE * rated_current // 1_000
+        if rated_current <= three_phase_max and label_w <= watts < rated_w:
+            watts = rated_w
+            break
+
     candidates = []
     for phases, limit in ((1, single_phase_max), (3, three_phase_max)):
         steps = watts * 1_000 // (phases * NOMINAL_VOLTAGE * CURRENT_STEP_MA)
@@ -417,9 +425,14 @@ class KebaCoordinator(DataUpdateCoordinator):
                 if current == 0:
                     self._set_charging_progress("Ladepause angefordert")
                 await self._write_max_current(current)
+                phases = self.selected_phases
                 if current == 0:
                     self.charging_power_budget = 0
-                    self.async_update_listeners()
+                elif phases is not None:
+                    # Nach manueller Änderung die nominale Leistung der
+                    # gewählten Phasenzahl statt des alten Wattbudgets zeigen.
+                    self.charging_power_budget = phases * NOMINAL_VOLTAGE * current // 1_000
+                self.async_update_listeners()
             finally:
                 try:
                     await self.async_refresh()

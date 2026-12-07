@@ -107,7 +107,7 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
 
     @property
     def native_value(self):
-        # Zeigt das angeforderte Budget, nicht die gemessene Leistung.
+        # Angefordertes Budget oder nominale Ladeleistung nach manueller Änderung.
         budget = self.coordinator.charging_power_budget
         if budget is None and self.coordinator.charging_progress is None:
             if self.coordinator.wallbox.get("state") == "SUSPENDED":
