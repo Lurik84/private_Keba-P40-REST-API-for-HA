@@ -1,0 +1,94 @@
+title: KEBA P40
+views:
+  - title: Laden
+    path: keba-laden
+    icon: mdi:ev-station
+    cards:
+      - type: entities
+        title: Ladesteuerung
+        show_header_toggle: false
+        entities:
+          - sensor.wallbox_ladesteuerung
+          - entity: number.wallbox_ladeleistungsgrenze
+            name: Ladeleistungsgrenze
+          - entity: number.wallbox_maximalstrom
+            name: Stromlimit manuell
+          - entity: select.wallbox_phasen
+            name: Phasen manuell
+          - entity: button.laden_pausieren
+            name: Laden pausieren
+      - type: entities
+        title: Live
+        show_header_toggle: false
+        entities:
+          - sensor.wallbox_leistung
+          - sensor.wallbox_energie
+          - sensor.wallbox_phasenauswahl
+          - sensor.wallbox_aktive_ladephasen
+          - sensor.wallbox_angebotener_ladestrom
+          - sensor.wallbox_strom_l1
+          - sensor.wallbox_strom_l2
+          - sensor.wallbox_strom_l3
+      - type: history-graph
+        title: Ladeleistung der letzten 24 Stunden
+        hours_to_show: 24
+        entities:
+          - sensor.wallbox_leistung
+      - type: entities
+        title: Gerät und Diagnose
+        show_header_toggle: false
+        entities:
+          - sensor.wallbox_status
+          - sensor.wallbox_firmware
+          - type: attribute
+            entity: sensor.wallbox_firmware
+            attribute: fehlercode
+            name: Fehlercode
+          - type: attribute
+            entity: sensor.wallbox_firmware
+            attribute: autorisierung_aktiv
+            name: Autorisierung aktiv
+          - sensor.wallbox_temperatur
+          - sensor.wallbox_leistungsfaktor
+          - sensor.wallbox_spannung_l1
+          - sensor.wallbox_spannung_l2
+          - sensor.wallbox_spannung_l3
+  - title: Ladevorgänge
+    path: keba-ladehistorie
+    icon: mdi:history
+    type: panel
+    cards:
+      - type: markdown
+        title: Ladevorgänge
+        content: |
+          {% set history = 'sensor.wallbox_ladehistorie' %}
+          {% if not has_value(history) %}
+          Die Ladehistorie wird geladen oder ist vorübergehend nicht verfügbar.
+          {% else %}
+          {% set rows = state_attr(history, 'sessions') or [] %}
+          {% set active = state_attr(history, 'active_session') %}
+          {% macro local_time(value) -%}
+            {{ as_local(as_datetime(value)).strftime('%d.%m.%Y %H:%M') if value else '—' }}
+          {%- endmacro %}
+          {% macro metric(value, unit) -%}
+            {{ value ~ ' ' ~ unit if value is not none else '—' }}
+          {%- endmacro %}
+          {% macro card(value) -%}
+            {{ value | string | replace('|', '/') | replace('\n', ' ') | e if value else '—' }}
+          {%- endmacro %}
+          {% if active %}
+          **Laufend:** {{ local_time(active.start) }} · {{ metric(active.energy_kwh, 'kWh') }} · {{ metric(active.duration_min, 'min') }} · {{ card(active.card) }}
+          {% endif %}
+
+          {% if rows %}
+          **Letzte abgeschlossene Sitzungen**
+
+          | ID | Beginn | Ende | Dauer | Energie | Ø Leistung | RFID | Endegrund |
+          |---:|---|---|---:|---:|---:|---|---|
+          {% for row in rows -%}
+          | {{ row.id if row.id is not none else '—' }} | {{ local_time(row.start) }} | {{ local_time(row.end) }} | {{ metric(row.duration_min, 'min') }} | {{ metric(row.energy_kwh, 'kWh') }} | {{ metric(row.average_kw, 'kW') }} | {{ card(row.card) }} | {{ card(row.termination_reason) }} |
+          {% endfor %}
+          {% else %}
+          Die Wallbox hat keine abgeschlossenen Ladevorgänge gemeldet.
+          {% endif %}
+          {% endif %}

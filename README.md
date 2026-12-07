@@ -4,9 +4,53 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.3 – Dashboard und Ladehistorie
+
+Der Teststand baut auf **Version 0.2** auf. Die Ladehistorie fragt die KEBA-REST-API unabhängig von der Ladesteuerung ungefähr einmal pro Minute ab. Die letzten zehn abgeschlossenen Ladevorgänge sowie eine eventuell laufende Sitzung stehen im Sensor **Wallbox Ladehistorie** zur Verfügung. Beim ersten Start kann der Sensor kurz unbekannt sein. Erholt sich die Historienabfrage nach einem Fehler, erscheinen die Daten beim nächsten erfolgreichen Abruf.
+
+| Anzeige | Datenquelle |
+| --- | --- |
+| Beginn, Ende, Dauer, Energie, Sitzungs-ID, Status und Beendigungsgrund | `/v2/sessions` |
+| RFID-Name oder gekürzte Karten-ID | Sitzungsfeld `tokenId` und Kartenliste `/v2/rfids`, sofern die Box sie liefert |
+| Durchschnittsleistung | kWh geteilt durch Sitzungsdauer einschließlich Pausen |
+| Aktive Ladephasen | Messwerte der Phasen mit mehr als 0,5 A |
+| Angebotener Ladestrom | `meter.currentOffered`, umgerechnet in Ampere |
+| Firmware, Modell, Fehlercode und Autorisierungsstatus | Gerätedaten der Wallbox. Zusätzliche Angaben stehen als Attribute an **Wallbox Firmware**. |
+
+Die Integration veröffentlicht keine vollständigen RFID-IDs oder Zahlungstoken. Sitzungsdetails bleiben in der Wallbox und werden bei Bedarf gelesen. Wenn DKV bzw. die Firmware keine Karten-ID liefert, bleibt die Zuordnung offen. Die Grafik nutzt die ab Installation von Home Assistant erfassten Leistungswerte. Historische Leistungskurven und Spitzenwerte lassen sich aus den Sitzungsdaten allein nicht rekonstruieren.
+
+### Bedienen im Dashboard
+
+Im Bereich **Ladesteuerung** kannst du ein Wattbudget eingeben, den Strom pro Phase manuell begrenzen, zwischen einer und drei Phasen wählen oder die Ladung pausieren. Während eines automatischen Phasenwechsels zeigt der Statussensor den laufenden Schritt an. Nach **Laden pausieren** setzt du ein positives Stromlimit oder Wattbudget, um eine weiterhin freigegebene Sitzung fortzusetzen. Bei DKV erfolgt die ursprüngliche Ladefreigabe weiterhin per RFID-Karte oder DKV-Portal.
+
+### Screenshots aus Home Assistant
+
+Die Screenshots stammen aus einer Cloud-Testinstanz mit simulierten Wallbox-Daten. Die Verlaufsgrafik füllt sich, sobald Home Assistant eigene Leistungswerte aufgezeichnet hat.
+
+![Live-Ansicht mit Bedienelementen, Ladeleistung, Phasenströmen und Gerätediagnose](dashboards/keba-p40-live.png)
+
+![Ladehistorie mit laufender Sitzung, Energie, Durchschnittsleistung und RFID](dashboards/keba-p40-historie.png)
+
+### Dashboard importieren
+
+1. Installiere den Ordner `custom_components/keba_p40` aus diesem Stand und starte Home Assistant neu.
+2. Erstelle unter **Einstellungen → Dashboards** ein zusätzliches Dashboard und öffne es.
+3. Öffne im Bearbeitungsmodus den **Rohkonfigurationseditor** und füge den Inhalt von [dashboards/keba-p40.yaml](dashboards/keba-p40.yaml) ein. Verwende dafür das neu angelegte Dashboard.
+4. Falls deine Entitäts-IDs von der Vorlage abweichen, passe sie im YAML an. Für die Verlaufsgrafik muss der Leistungssensor in der HA-Historie erfasst werden.
+
+### Testen an der P40 Pro
+
+- **Laufende Ladung:** Die Live-Leistung und die Anzahl der stromführenden Phasen sollten zur Ladung passen. Die Phasenauswahl zeigt weiterhin den angeforderten Modus. Der angebotene Strom kann vom tatsächlich gezogenen Strom abweichen.
+- **Abgeschlossene Sitzung:** Vergleiche nach dem nächsten Abruf die Energie und Zeitangaben mit der KEBA-Oberfläche. Ist ein RFID-Name vorhanden, prüfe die Zuordnung mit einer bekannten Karte.
+- **Fehlende Historie:** Bleibt die Karte nach dem ersten Abruf leer, prüfe bei einem bekannten Ladevorgang, ob die Wallbox ein `tokenId` liefert. Der Ladehistorien-Sensor meldet fehlgeschlagene Abrufe als vorübergehend nicht verfügbar. Die Ladesteuerung bleibt separat.
+
+Dashboard, Sitzungsberechnung und Sensoranzeige wurden in Home Assistant Core mit simulierten KEBA-Daten getestet. Die Verfügbarkeit der Sitzungs- und RFID-Felder auf einer DKV-gebundenen P40 Pro bestätigt erst der Gerätetest.
+
+Überschuss-/Netzaufteilung, externe Zähler und Stromtarife sind für einen späteren Stand vorgesehen.
+
 ## Version 0.2 testen
 
-Dieser Branch ist der Teststand für die erweiterten Ladegrenzen. Der [bisherige Teststand mit Statusanzeige und 0-W-Pause](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.1.0) lässt sich separat herunterladen. Beide Stände verwenden dieselbe Integrations-Domain. Installiere sie in derselben HA-Instanz nacheinander und starte HA nach jedem Dateiaustausch neu.
+Die in Version 0.2 eingeführten erweiterten Ladegrenzen sind auch in Version 0.3 verfügbar. Der [bisherige Teststand mit Statusanzeige und 0-W-Pause](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.1.0) lässt sich separat herunterladen. Beide Stände verwenden dieselbe Integrations-Domain. Installiere sie in derselben HA-Instanz nacheinander und starte HA nach jedem Dateiaustausch neu.
 
 Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Beide Optionen sind standardmäßig aus.
 

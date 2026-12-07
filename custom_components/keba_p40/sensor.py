@@ -3,20 +3,27 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential
+from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfElectricPotential
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .history import KebaHistoryCoordinator
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    history = KebaHistoryCoordinator(hass, coordinator)
 
     async_add_entities([
         KebaSerialNumSensor(coordinator, entry),
         KebaStateSensor(coordinator, entry),
         KebaChargingControlSensor(coordinator, entry),
         KebaPhaseSelectionSensor(coordinator, entry),
+        KebaActivePhasesSensor(coordinator, entry),
+        KebaOfferedCurrentSensor(coordinator, entry),
+        KebaDiagnosticsSensor(coordinator, entry),
+        KebaHistorySensor(history, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
         KebaPowerSensor(coordinator, entry),
@@ -31,6 +38,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaCurrentL2Sensor(coordinator, entry),
         KebaCurrentL3Sensor(coordinator, entry),
     ])
+    entry.async_create_background_task(hass, history.async_refresh(), "keba_p40_history")
 
 
 class BaseSensor(CoordinatorEntity, SensorEntity):
@@ -46,7 +54,7 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def meter(self):
-        return self.wb.get("meter", {})
+        return self.wb.get("meter") or {}
 
     @property
     def available(self):
@@ -68,6 +76,88 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
             if line.get("socketPhase") == phase_name:
                 return line
         return {}
+
+
+class KebaHistorySensor(BaseSensor):
+    _attr_name = "Wallbox Ladehistorie"
+    _attr_icon = "mdi:history"
+    _unrecorded_attributes = frozenset({"sessions", "active_session"})
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_charging_history"
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and self.coordinator.data is not None
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data
+        return len(data["sessions"]) if data is not None else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data or {})
+
+
+class KebaActivePhasesSensor(BaseSensor):
+    _attr_name = "Wallbox Aktive Ladephasen"
+    _attr_icon = "mdi:sine-wave"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_active_phases"
+
+    @property
+    def native_value(self):
+        lines = self.meter.get("lines") or []
+        measured = {
+            line["socketPhase"]: line["current"]
+            for line in lines
+            if isinstance(line, dict) and line.get("socketPhase") in ("L1", "L2", "L3")
+            and isinstance(line.get("current"), (int, float))
+        }
+        return sum(current > 500 for current in measured.values()) if measured else None
+
+
+class KebaOfferedCurrentSensor(BaseSensor):
+    _attr_name = "Wallbox Angebotener Ladestrom"
+    _attr_device_class = SensorDeviceClass.CURRENT
+    _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_offered_current"
+
+    @property
+    def native_value(self):
+        current = self.meter.get("currentOffered")
+        return current / 1_000 if isinstance(current, (int, float)) else None
+
+
+class KebaDiagnosticsSensor(BaseSensor):
+    _attr_name = "Wallbox Firmware"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_firmware"
+
+    @property
+    def native_value(self):
+        return self.wb.get("firmwareVersion")
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            "modell": self.wb.get("model"),
+            "max_phasen": self.wb.get("maxPhases"),
+            "fehlercode": self.wb.get("errorCode"),
+            "autorisierung_aktiv": self.wb.get("authorizationEnabled"),
+            "sitzung_aktiv": self.wb.get("sessionActive"),
+        }
 
 
 class KebaSerialNumSensor(BaseSensor):
