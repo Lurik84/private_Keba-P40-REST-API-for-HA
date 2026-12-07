@@ -1,8 +1,12 @@
 # Keba-P40-REST-API-for-HA
 
+> **Experimenteller Test-Fork für Home Assistant.** Die Änderungen sind ausschließlich für Tests in einer Testumgebung gedacht und für Produktivsysteme ungeeignet.
+
+Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
+
 ## Version 0.2 testen
 
-Dieser Branch ist der Teststand für die erweiterten Ladegrenzen. Der [bisherige Teststand mit Statusanzeige und 0-W-Pause](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/49fbd7507c28ac1648d9ff8e3ff2f7d64643dbe9) lässt sich separat herunterladen. Beide Stände verwenden dieselbe Integrations-Domain. Installiere sie in derselben HA-Instanz nacheinander und starte HA nach jedem Dateiaustausch neu.
+Dieser Branch ist der Teststand für die erweiterten Ladegrenzen. Der [bisherige Teststand mit Statusanzeige und 0-W-Pause](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.1.0) lässt sich separat herunterladen. Beide Stände verwenden dieselbe Integrations-Domain. Installiere sie in derselben HA-Instanz nacheinander und starte HA nach jedem Dateiaustausch neu.
 
 Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Beide Optionen sind standardmäßig aus.
 
