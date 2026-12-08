@@ -4,10 +4,6 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
-## Version 0.3.4 – Diagrammkarte laden
-
-Die Integration registriert die Sitzungskurve zusätzlich als lokale Lovelace-Modulressource. Das behebt den Konfigurationsfehler, der auftreten konnte, wenn die Oberfläche das mitgelieferte Diagramm-Modul beim Öffnen nicht geladen hatte. Die Ressource wird automatisch eingerichtet. Nach dem Update den vollständigen Integrationsordner übernehmen, HA neu starten und das Dashboard neu laden.
-
 ## Version 0.3.3 – Auswertung je Ladevorgang
 
 Unter **Ladevorgänge** gibt es jetzt ein kWh-Balkendiagramm aus der KEBA-Historie. Klicke einen Balken an, um die Sitzung auszuwählen. Für bereits vorhandene Sitzungen stehen Energie und Durchschnittsleistung aus der KEBA zur Verfügung. Leistungskurven entstehen ab Installation dieser Version.
