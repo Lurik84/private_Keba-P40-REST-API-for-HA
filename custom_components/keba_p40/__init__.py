@@ -24,6 +24,7 @@ from .const import (
     NOMINAL_VOLTAGE,
     PHASE_COUNTS,
 )
+from .dashboard import async_register_dashboard
 from .migrations import async_run_migrations
 
 PHASE_SWITCH_TIMEOUT = 30
@@ -76,6 +77,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    try:
+        await async_register_dashboard(hass, entry)
+    except Exception:
+        _LOGGER.exception("KEBA-Dashboard konnte nicht registriert werden")
 
     return True
 

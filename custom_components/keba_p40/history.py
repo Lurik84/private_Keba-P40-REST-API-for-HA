@@ -7,11 +7,14 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 from aiohttp import ClientError
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY_LIMIT = 10
 RFID_REFRESH_SECONDS = 600
+SESSION_END_DELAY_SECONDS = 20
 
 
 def _number(value):
@@ -82,11 +85,65 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, wallbox_coordinator):
         super().__init__(
             hass, _LOGGER, name="keba_p40_ladehistorie",
-            update_interval=timedelta(seconds=60),
+            update_interval=timedelta(hours=6),
         )
         self.wallbox_coordinator = wallbox_coordinator
         self._card_names = {}
         self._next_rfid_poll = 0
+        self._session_active = None
+        self._cancel_refresh = None
+
+    @callback
+    def async_start_monitoring(self, entry):
+        """Use normal status updates to detect sessions without extra REST calls."""
+        self._observe_session(entry, schedule=False)
+        entry.async_on_unload(
+            self.wallbox_coordinator.async_add_listener(
+                lambda: self._observe_session(entry)
+            )
+        )
+        entry.async_on_unload(self._cancel_pending_refresh)
+        entry.async_create_background_task(
+            self.hass, self.async_refresh(), "keba_p40_history_initial"
+        )
+
+    @callback
+    def _cancel_pending_refresh(self):
+        if self._cancel_refresh is not None:
+            self._cancel_refresh()
+            self._cancel_refresh = None
+
+    @callback
+    def _observe_session(self, entry, *, schedule=True):
+        if not self.wallbox_coordinator.last_update_success:
+            return
+
+        active = self.wallbox_coordinator.wallbox.get("sessionActive")
+        if not isinstance(active, bool):
+            return
+
+        previous = self._session_active
+        self._session_active = active
+        if not schedule or previous is active:
+            return
+
+        # Give the wallbox time to finalize its meter values on session end.
+        self._cancel_pending_refresh()
+        if active:
+            entry.async_create_background_task(
+                self.hass, self.async_request_refresh(), "keba_p40_history_start"
+            )
+        else:
+            @callback
+            def refresh_history(_now):
+                self._cancel_refresh = None
+                entry.async_create_background_task(
+                    self.hass, self.async_request_refresh(), "keba_p40_history_end"
+                )
+
+            self._cancel_refresh = async_call_later(
+                self.hass, SESSION_END_DELAY_SECONDS, refresh_history
+            )
 
     async def _read_list(self, path, key, *, params=None):
         coordinator = self.wallbox_coordinator

@@ -1,12 +1,14 @@
 # Keba-P40-REST-API-for-HA
 
-> **Experimenteller Test-Fork für Home Assistant.** Die Änderungen sind ausschließlich für Tests in einer Testumgebung gedacht und für Produktivsysteme ungeeignet.
+> **Experimenteller Test-Fork für Home Assistant.** Die Änderungen sind ausschließlich für Tests in einer Testumgebung gedacht und für Produktivsysteme ungeeignet. Neue GitHub-Releases werden als **Pre-Release** veröffentlicht.
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
 ## Version 0.3 – Dashboard und Ladehistorie
 
-Der Teststand baut auf **Version 0.2** auf. Die Ladehistorie fragt die KEBA-REST-API unabhängig von der Ladesteuerung ungefähr einmal pro Minute ab. Die letzten zehn abgeschlossenen Ladevorgänge sowie eine eventuell laufende Sitzung stehen im Sensor **Wallbox Ladehistorie** zur Verfügung. Beim ersten Start kann der Sensor kurz unbekannt sein. Erholt sich die Historienabfrage nach einem Fehler, erscheinen die Daten beim nächsten erfolgreichen Abruf.
+Version **0.3.1** ergänzt ein automatisch angelegtes Dashboard und reduziert die REST-Aufrufe für die Ladehistorie. Die letzten zehn abgeschlossenen Ladevorgänge sowie eine eventuell laufende Sitzung stehen im Sensor **Wallbox Ladehistorie** zur Verfügung.
+
+Die Historie wird beim Laden der Integration, beim erkannten Sitzungsbeginn und ungefähr 20 Sekunden nach erkanntem Sitzungsende aktualisiert. Der Beginn ergibt sich aus dem Wallbox-Status `sessionActive`. Für Firmware ohne dieses Feld und als Gegenprobe gibt es einen Abruf im Abstand von **sechs Stunden**. Die Erkennung nutzt den normalen Statusabruf der Wallbox. Eine Ladepause oder ein Phasenwechsel löst beim unveränderten Sitzungsstatus keinen zusätzlichen Abruf aus. Live-Leistung und Phasenströme aktualisieren sich wie bisher. Die in der Ladehistorie angezeigte Energie einer laufenden Sitzung entspricht dem letzten Historienabruf.
 
 | Anzeige | Datenquelle |
 | --- | --- |
@@ -31,12 +33,11 @@ Die Screenshots stammen aus einer Cloud-Testinstanz mit simulierten Wallbox-Date
 
 ![Ladehistorie mit laufender Sitzung, Energie, Durchschnittsleistung und RFID](dashboards/keba-p40-historie.png)
 
-### Dashboard importieren
+### Dashboard öffnen
 
-1. Installiere den Ordner `custom_components/keba_p40` aus diesem Stand und starte Home Assistant neu.
-2. Erstelle unter **Einstellungen → Dashboards** ein zusätzliches Dashboard und öffne es.
-3. Öffne im Bearbeitungsmodus den **Rohkonfigurationseditor** und füge den Inhalt von [dashboards/keba-p40.yaml](dashboards/keba-p40.yaml) ein. Verwende dafür das neu angelegte Dashboard.
-4. Falls deine Entitäts-IDs von der Vorlage abweichen, passe sie im YAML an. Für die Verlaufsgrafik muss der Leistungssensor in der HA-Historie erfasst werden.
+Installiere den vollständigen Ordner `custom_components/keba_p40` aus diesem Stand und starte Home Assistant neu. In der Seitenleiste erscheint **KEBA P40** beziehungsweise der benutzerdefinierte Name deiner Wallbox. Pro eingerichteter Box gibt es einen eigenen Eintrag.
+
+Das Dashboard ordnet die Entitäten anhand der festen Integrations-IDs in der HA-Registrierung zu. Standortpräfixe und manuell umbenannte Entitäten werden beim Öffnen berücksichtigt. Ein bereits manuell angelegtes Dashboard kannst du weiterhin nutzen. Für die Verlaufsgrafik muss der Leistungssensor in der HA-Historie erfasst werden.
 
 ### Testen an der P40 Pro
 

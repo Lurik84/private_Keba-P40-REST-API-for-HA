@@ -38,7 +38,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaCurrentL2Sensor(coordinator, entry),
         KebaCurrentL3Sensor(coordinator, entry),
     ])
-    entry.async_create_background_task(hass, history.async_refresh(), "keba_p40_history")
+    history.async_start_monitoring(entry)
 
 
 class BaseSensor(CoordinatorEntity, SensorEntity):
