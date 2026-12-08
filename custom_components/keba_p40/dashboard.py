@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from homeassistant.components import frontend
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.core import callback
@@ -38,6 +39,7 @@ _ENTITY_IDS = {
     "sensor.wallbox_spannung_l2": "voltage_l2",
     "sensor.wallbox_spannung_l3": "voltage_l3",
     "sensor.wallbox_ladehistorie": "charging_history",
+    "sensor.wallbox_sitzungsauswertung": "session_metrics",
 }
 _ENTITY_PATTERN = re.compile(
     r"(?<![\w.])(?:" + "|".join(re.escape(key) for key in _ENTITY_IDS) + r")(?![\w.])"
@@ -92,6 +94,16 @@ class KebaDashboard(LovelaceConfig):
 
     async def async_json(self, force):
         return json_fragment(json_bytes(await self.async_load(force)))
+
+
+async def async_register_dashboard_assets(hass):
+    if hass.http is None or LOVELACE_DATA not in hass.data:
+        return
+
+    url = "/keba-p40-session-chart.js"
+    script = Path(__file__).with_name("session_chart.js")
+    await hass.http.async_register_static_paths([StaticPathConfig(url, str(script), False)])
+    frontend.add_extra_js_url(hass, f"{url}?v=0.3.3")
 
 
 async def async_register_dashboard(hass, entry):

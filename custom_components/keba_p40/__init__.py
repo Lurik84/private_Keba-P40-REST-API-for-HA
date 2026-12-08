@@ -25,8 +25,9 @@ from .const import (
     NOMINAL_VOLTAGE,
     PHASE_COUNTS,
 )
-from .dashboard import async_register_dashboard
+from .dashboard import async_register_dashboard, async_register_dashboard_assets
 from .history import KebaHistoryCoordinator
+from .session_metrics import KebaSessionMetrics
 from .rfid import async_register_rfid_actions
 from .migrations import async_run_migrations
 
@@ -67,6 +68,7 @@ def charging_target(
 
 async def async_setup(hass: HomeAssistant, config: dict):
     async_register_rfid_actions(hass)
+    await async_register_dashboard_assets(hass)
     return True
 
 
@@ -74,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     async_run_migrations(hass, entry)
 
     coordinator = KebaCoordinator(hass, entry)
+    await coordinator.metrics.async_load()
 
     await coordinator.async_config_entry_first_refresh()
 
@@ -81,6 +84,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(coordinator.history.async_add_listener(coordinator.match_session_metrics))
     coordinator.history.async_start_monitoring(entry)
 
     try:
@@ -98,7 +102,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     )
 
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
+        coordinator = hass.data[DOMAIN].pop(entry.entry_id)
+        await coordinator.metrics.async_save()
 
     return unload_ok
 
@@ -120,6 +125,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.requested_phases = None
         self.charging_progress = None
         self.history = KebaHistoryCoordinator(hass, self)
+        self.metrics = KebaSessionMetrics(hass, entry.entry_id)
         self.single_phase_max = (
             MAX_SINGLE_PHASE_CURRENT_MA
             if entry.options.get(CONF_ENABLE_20_A_SINGLE_PHASE)
@@ -231,11 +237,16 @@ class KebaCoordinator(DataUpdateCoordinator):
             _LOGGER.warning("Konnte PV-Status nicht laden: %s", err)
             pv_data = {}
 
-        return {
-            "wallboxes": data.get("wallboxes") or [],
-            "configs": configs_data.get("configs") or [],
-            "pvstatus": pv_data
-        }
+        wallboxes = data.get("wallboxes") or []
+        configs = configs_data.get("configs") or []
+        if wallboxes:
+            self.metrics.observe(wallboxes[0], configs, self.requested_phases)
+        return {"wallboxes": wallboxes, "configs": configs, "pvstatus": pv_data}
+
+    def match_session_metrics(self):
+        if self.history.last_update_success and self.history.data:
+            if self.metrics.match_completed(self.history.data["sessions"]):
+                self.async_update_listeners()
 
 
     @property

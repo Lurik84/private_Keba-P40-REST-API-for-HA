@@ -21,6 +21,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaOfferedCurrentSensor(coordinator, entry),
         KebaDiagnosticsSensor(coordinator, entry),
         KebaHistorySensor(coordinator.history, entry),
+        KebaSessionMetricsSensor(coordinator, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
         KebaPowerSensor(coordinator, entry),
@@ -95,6 +96,24 @@ class KebaHistorySensor(BaseSensor):
     @property
     def extra_state_attributes(self):
         return dict(self.coordinator.data or {})
+
+
+class KebaSessionMetricsSensor(BaseSensor):
+    _attr_name = "Wallbox Sitzungsauswertung"
+    _attr_icon = "mdi:chart-line"
+    _unrecorded_attributes = frozenset({"active_curve", "completed_curves"})
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_session_metrics"
+
+    @property
+    def native_value(self):
+        return "Laufend" if self.coordinator.wallbox.get("sessionActive") else "Bereit"
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.metrics.attributes
 
 
 class KebaActivePhasesSensor(BaseSensor):

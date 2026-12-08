@@ -4,6 +4,16 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.3.3 – Auswertung je Ladevorgang
+
+Unter **Ladevorgänge** gibt es jetzt ein kWh-Balkendiagramm aus der KEBA-Historie. Klicke einen Balken an, um die Sitzung auszuwählen. Für bereits vorhandene Sitzungen stehen Energie und Durchschnittsleistung aus der KEBA zur Verfügung. Leistungskurven entstehen ab Installation dieser Version.
+
+Unter **Laden → Laufende Sitzung** siehst du die Energie seit Aufzeichnungsbeginn, die geschätzte Lade- und Pausendauer, den Durchschnitt während des Ladens und den höchsten erfassten Leistungswert. Die Kurve zeigt **gemessene Leistung**, **nominales Stromlimit in kW** sowie **erkannte Änderungen der aktiven Phasen**. Das nominale Limit errechnet sich bei 230 V aus der gewählten Phasenzahl und dem gemeldeten Stromlimit. Bei einer Aufzeichnung, die mitten in der Sitzung beginnt, beziehen sich die Messwerte auf den erfassten Abschnitt.
+
+Die Auswertung verwendet die vorhandenen Wallbox-Statusabfragen. Sie benötigt keine zusätzlichen KEBA-REST-Aufrufe. Die aktive Ladung wird anhand des gemessenen Ladeleistung ab 0,1 kW geschätzt. Messlücken über 90 Sekunden zählen weder als Lade- noch als Pausendauer. Der höchste Wert stammt aus den erfassten Messpunkten. Die aufgezeichneten Kurven bleiben über einen Neustart erhalten. Lokal werden bis zu zehn zugeordnete abgeschlossene Sitzungen aufbewahrt.
+
+Für die Aktualisierung den vollständigen Ordner `custom_components/keba_p40` ersetzen, HA neu starten und das Dashboard im Browser neu laden. Die integrierte Diagrammkarte wird mitgeliefert und braucht keine weitere HACS-Karte.
+
 ## Version 0.3.2 – RFID-Teststart
 
 Das automatisch angelegte Dashboard hat unter **Laden** einen Bereich **RFID-Start testen**. Die Auswahl enthält bekannte Karten aus der KEBA-Kartenliste und aus den zuletzt gelesenen Ladevorgängen. Die Einträge zeigen den Kartennamen, falls bekannt, sowie einen gekürzten Code.
