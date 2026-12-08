@@ -7,6 +7,7 @@ from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.json import json_bytes, json_fragment
@@ -15,6 +16,9 @@ from homeassistant.util.yaml import load_yaml_dict
 from .const import DOMAIN
 
 _TEMPLATE = Path(__file__).with_name("dashboard.yaml")
+_CHART_PATH = "/keba-p40-session-chart.js"
+_CHART_RESOURCE = f"{_CHART_PATH}?v=0.3.4"
+
 _ENTITY_IDS = {
     "sensor.wallbox_ladesteuerung": "charging_control",
     "number.wallbox_ladeleistungsgrenze": "charging_power_limit",
@@ -97,13 +101,50 @@ class KebaDashboard(LovelaceConfig):
 
 
 async def async_register_dashboard_assets(hass):
-    if hass.http is None or LOVELACE_DATA not in hass.data:
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if hass.http is None or lovelace is None:
         return
 
-    url = "/keba-p40-session-chart.js"
     script = Path(__file__).with_name("session_chart.js")
-    await hass.http.async_register_static_paths([StaticPathConfig(url, str(script), False)])
-    frontend.add_extra_js_url(hass, f"{url}?v=0.3.3")
+    await hass.http.async_register_static_paths([StaticPathConfig(_CHART_PATH, str(script), False)])
+
+    frontend.add_extra_js_url(hass, _CHART_RESOURCE)
+
+    # Lovelace also needs a resource when the running frontend did not
+    # receive the global module, for example after an integration update.
+    resources = lovelace.resources
+    await resources.async_get_info()
+    existing = next(
+        (resource for resource in resources.async_items()
+         if resource.get("url", "").split("?", 1)[0] == _CHART_PATH),
+        None,
+    )
+    if isinstance(resources, ResourceStorageCollection):
+        if existing is None:
+            await resources.async_create_item({"url": _CHART_RESOURCE, "res_type": "module"})
+        elif existing["url"] != _CHART_RESOURCE:
+            await resources.async_update_item(existing["id"], {"url": _CHART_RESOURCE})
+    elif existing is None:
+        resources.async_items().append({
+            "id": "keba-p40-session-chart", "url": _CHART_RESOURCE, "type": "module"
+        })
+    else:
+        existing["url"] = _CHART_RESOURCE
+
+
+async def async_remove_dashboard_assets(hass):
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if lovelace is None:
+        return
+    resources = lovelace.resources
+    await resources.async_get_info()
+    for resource in list(resources.async_items()):
+        if resource.get("url") != _CHART_RESOURCE:
+            continue
+        if isinstance(resources, ResourceStorageCollection):
+            await resources.async_delete_item(resource["id"])
+        else:
+            resources.async_items().remove(resource)
 
 
 async def async_register_dashboard(hass, entry):

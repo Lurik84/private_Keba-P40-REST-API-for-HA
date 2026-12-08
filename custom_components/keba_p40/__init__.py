@@ -25,7 +25,11 @@ from .const import (
     NOMINAL_VOLTAGE,
     PHASE_COUNTS,
 )
-from .dashboard import async_register_dashboard, async_register_dashboard_assets
+from .dashboard import (
+    async_register_dashboard,
+    async_register_dashboard_assets,
+    async_remove_dashboard_assets,
+)
 from .history import KebaHistoryCoordinator
 from .session_metrics import KebaSessionMetrics
 from .rfid import async_register_rfid_actions
@@ -68,7 +72,10 @@ def charging_target(
 
 async def async_setup(hass: HomeAssistant, config: dict):
     async_register_rfid_actions(hass)
-    await async_register_dashboard_assets(hass)
+    try:
+        await async_register_dashboard_assets(hass)
+    except Exception:
+        _LOGGER.exception("KEBA-Diagrammressource konnte nicht registriert werden")
     return True
 
 
@@ -106,6 +113,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
         await coordinator.metrics.async_save()
 
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry):
+    if not any(other.entry_id != entry.entry_id for other in hass.config_entries.async_entries(DOMAIN)):
+        await async_remove_dashboard_assets(hass)
 
 
 class KebaCoordinator(DataUpdateCoordinator):
