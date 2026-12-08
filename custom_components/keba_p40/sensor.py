@@ -7,13 +7,10 @@ from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfEle
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .history import KebaHistoryCoordinator
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
-
-    history = KebaHistoryCoordinator(hass, coordinator)
 
     async_add_entities([
         KebaSerialNumSensor(coordinator, entry),
@@ -23,7 +20,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaActivePhasesSensor(coordinator, entry),
         KebaOfferedCurrentSensor(coordinator, entry),
         KebaDiagnosticsSensor(coordinator, entry),
-        KebaHistorySensor(history, entry),
+        KebaHistorySensor(coordinator.history, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
         KebaPowerSensor(coordinator, entry),
@@ -38,7 +35,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaCurrentL2Sensor(coordinator, entry),
         KebaCurrentL3Sensor(coordinator, entry),
     ])
-    history.async_start_monitoring(entry)
 
 
 class BaseSensor(CoordinatorEntity, SensorEntity):

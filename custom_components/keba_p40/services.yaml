@@ -1,0 +1,10 @@
+list_rfid_cards:
+  name: RFID-Karten und Codes anzeigen
+  description: Liest die KEBA-Kartenliste aus und zeigt vollständige Codes in der Aktionsantwort.
+  fields:
+    device_id:
+      name: KEBA-Wallbox
+      description: Bei mehreren eingerichteten KEBA-Wallboxen auswählen.
+      selector:
+        device:
+          integration: keba_p40

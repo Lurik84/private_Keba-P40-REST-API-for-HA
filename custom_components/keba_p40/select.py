@@ -1,4 +1,5 @@
 from homeassistant.components.select import SelectEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -9,6 +10,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     async_add_entities([
         KebaPhaseSelect(coordinator, entry),
+        KebaRfidSelect(coordinator.history, entry),
     ])
 
 
@@ -47,3 +49,42 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
             "manufacturer": "KEBA",
             "model": "KeContact P40",
         }
+
+
+
+class KebaRfidSelect(CoordinatorEntity, SelectEntity):
+    _attr_name = "RFID-Testkarte"
+    _attr_icon = "mdi:card-account-details-outline"
+
+    def __init__(self, history, entry):
+        super().__init__(history)
+        self._attr_unique_id = f"{entry.entry_id}_rfid_test_card"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": "KEBA P40 Wallbox",
+            "manufacturer": "KEBA",
+            "model": "KeContact P40",
+        }
+
+    @property
+    def available(self):
+        return bool(self.coordinator.card_options)
+
+    @property
+    def options(self):
+        return list(self.coordinator.card_options)
+
+    @property
+    def current_option(self):
+        return next(
+            (label for label, token in self.coordinator.card_options.items()
+             if token == self.coordinator.selected_card),
+            None,
+        )
+
+    async def async_select_option(self, option):
+        token = self.coordinator.card_options.get(option)
+        if token is None:
+            raise HomeAssistantError("Diese RFID-Testkarte ist nicht verfügbar")
+        self.coordinator.selected_card = token
+        self.coordinator.async_update_listeners()

@@ -9,6 +9,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     async_add_entities([
         KebaStartChargingButton(coordinator, entry),
+        KebaRfidStartButton(coordinator, entry),
         KebaStopChargingButton(coordinator, entry),
         KebaPauseChargingButton(coordinator, entry),
     ])
@@ -22,7 +23,7 @@ class BaseKebaButton(CoordinatorEntity, ButtonEntity):
 
     @property
     def wallboxes(self):
-        return self.coordinator.data.get("wallboxes") or []
+        return (self.coordinator.data or {}).get("wallboxes") or []
 
     @property
     def serial(self):
@@ -78,3 +79,27 @@ class KebaPauseChargingButton(BaseKebaButton):
     async def async_press(self):
         if self.serial:
             await self.coordinator.set_max_current(0)
+
+
+
+class KebaRfidStartButton(BaseKebaButton):
+    _attr_name = "Laden starten mit RFID (Test)"
+    _attr_icon = "mdi:play-circle-outline"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_rfid_test_start"
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.history.async_add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def available(self):
+        history = self.coordinator.history
+        return super().available and bool(self.serial) and history.selected_card in history.cards
+
+    async def async_press(self):
+        await self.coordinator.start_charging_with_selected_card()

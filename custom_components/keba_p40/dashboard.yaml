@@ -18,6 +18,12 @@ views:
           - entity: button.laden_pausieren
             name: Laden pausieren
       - type: entities
+        title: RFID-Start testen
+        show_header_toggle: false
+        entities:
+          - select.rfid_testkarte
+          - button.laden_starten_mit_rfid_test
+      - type: entities
         title: Live
         show_header_toggle: false
         entities:

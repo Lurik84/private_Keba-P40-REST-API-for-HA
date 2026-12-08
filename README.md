@@ -4,6 +4,16 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.3.2 – RFID-Teststart
+
+Das automatisch angelegte Dashboard hat unter **Laden** einen Bereich **RFID-Start testen**. Die Auswahl enthält bekannte Karten aus der KEBA-Kartenliste und aus den zuletzt gelesenen Ladevorgängen. Die Einträge zeigen den Kartennamen, falls bekannt, sowie einen gekürzten Code.
+
+1. Fahrzeug anschließen und eine **RFID-Testkarte** auswählen.
+2. **Laden starten mit RFID (Test)** drücken. Erst dann schickt die Integration die vollständige ausgewählte Karten-ID als `id` an den lokalen KEBA-Startbefehl.
+3. An der Wallbox und später in der Ladehistorie bzw. im DKV-Portal prüfen, ob der Ladevorgang gestartet und der erwarteten Karte zugeordnet wurde. Eine erfolgreiche REST-Antwort bestätigt die Annahme des Befehls. Die Autorisierung und Abrechnung hängen von Wallbox, Firmware und Backend ab.
+
+**Vollständige Kartencodes anzeigen:** Als HA-Administrator unter **Entwicklerwerkzeuge → Aktionen** die Aktion **RFID-Karten und Codes anzeigen** (`keba_p40.list_rfid_cards`) ausführen. Bei mehreren Wallboxen die gewünschte Box auswählen. Die Antwort enthält `code`, gegebenenfalls Name und Status sowie die Quelle `wallbox` oder `session`. Das Dashboard und die Ladehistorie zeigen weiterhin gekürzte Werte. Eine separat ausgeführte Codeabfrage liest die Kartenliste einmal direkt von der KEBA.
+
 ## Version 0.3 – Dashboard und Ladehistorie
 
 Version **0.3.1** ergänzt ein automatisch angelegtes Dashboard und reduziert die REST-Aufrufe für die Ladehistorie. Die letzten zehn abgeschlossenen Ladevorgänge sowie eine eventuell laufende Sitzung stehen im Sensor **Wallbox Ladehistorie** zur Verfügung.
@@ -19,7 +29,7 @@ Die Historie wird beim Laden der Integration, beim erkannten Sitzungsbeginn und 
 | Angebotener Ladestrom | `meter.currentOffered`, umgerechnet in Ampere |
 | Firmware, Modell, Fehlercode und Autorisierungsstatus | Gerätedaten der Wallbox. Zusätzliche Angaben stehen als Attribute an **Wallbox Firmware**. |
 
-Die Integration veröffentlicht keine vollständigen RFID-IDs oder Zahlungstoken. Sitzungsdetails bleiben in der Wallbox und werden bei Bedarf gelesen. Wenn DKV bzw. die Firmware keine Karten-ID liefert, bleibt die Zuordnung offen. Die Grafik nutzt die ab Installation von Home Assistant erfassten Leistungswerte. Historische Leistungskurven und Spitzenwerte lassen sich aus den Sitzungsdaten allein nicht rekonstruieren.
+Die Dashboard-Entitäten veröffentlichen keine vollständigen RFID-IDs oder Zahlungstoken. Sitzungsdetails bleiben in der Wallbox und werden bei Bedarf gelesen. Wenn DKV bzw. die Firmware keine Karten-ID liefert, bleibt die Zuordnung offen. Die Grafik nutzt die ab Installation von Home Assistant erfassten Leistungswerte. Historische Leistungskurven und Spitzenwerte lassen sich aus den Sitzungsdaten allein nicht rekonstruieren.
 
 ### Bedienen im Dashboard
 

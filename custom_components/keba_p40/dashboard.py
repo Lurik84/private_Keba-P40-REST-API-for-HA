@@ -20,6 +20,8 @@ _ENTITY_IDS = {
     "number.wallbox_maximalstrom": "max_current",
     "select.wallbox_phasen": "phase_select",
     "button.laden_pausieren": "pause_charging",
+    "select.rfid_testkarte": "rfid_test_card",
+    "button.laden_starten_mit_rfid_test": "rfid_test_start",
     "sensor.wallbox_leistung": "power",
     "sensor.wallbox_energie": "energy",
     "sensor.wallbox_phasenauswahl": "phase_selection",

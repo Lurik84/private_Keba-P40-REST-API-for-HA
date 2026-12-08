@@ -88,7 +88,9 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(hours=6),
         )
         self.wallbox_coordinator = wallbox_coordinator
-        self._card_names = {}
+        self._registered_cards = {}
+        self._session_tokens = set()
+        self.selected_card = None
         self._next_rfid_poll = 0
         self._session_active = None
         self._cancel_refresh = None
@@ -166,12 +168,56 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"KEBA {path}: Unerwartetes Antwortformat")
         return [item for item in items if isinstance(item, dict)]
 
+    @property
+    def cards(self):
+        return {
+            **{token: {"source": "session"} for token in self._session_tokens},
+            **self._registered_cards,
+        }
+
+    @property
+    def card_options(self):
+        options = {}
+        for token, card in sorted(self.cards.items()):
+            masked = f"…{token[-4:]}" if len(token) > 4 else "ID verborgen"
+            label = f"{card['name']} ({masked})" if card.get("name") else f"Karte {masked}"
+            option = label
+            index = 2
+            while option in options:
+                option = f"{label} [{index}]"
+                index += 1
+            options[option] = token
+        return options
+
+    async def async_refresh_cards(self):
+        self._next_rfid_poll = time.monotonic() + RFID_REFRESH_SECONDS
+        cards = await self._read_list("/v2/rfids", "tokens")
+        registered = {}
+        for card in cards:
+            token = str(card.get("id") or "").strip()
+            if token:
+                name = str(card.get("name") or "").strip()
+                registered[token] = {
+                    "source": "wallbox",
+                    "name": name if name and name != token else None,
+                    "status": card.get("status"),
+                }
+        self._registered_cards = registered
+        self.async_update_listeners()
+
     async def _async_update_data(self):
         coordinator = self.wallbox_coordinator
         wallbox = coordinator.wallbox
         serial = wallbox.get("serialNumber")
         if not coordinator.last_update_success or not serial or not coordinator.token:
             raise UpdateFailed("KEBA-Wallbox für Ladehistorie nicht verfügbar")
+
+        if time.monotonic() >= self._next_rfid_poll:
+            try:
+                await self.async_refresh_cards()
+            except UpdateFailed:
+                # Historische RFID-IDs können auch ohne Kartenliste vorliegen.
+                _LOGGER.debug("KEBA-RFID-Namen konnten nicht aktualisiert werden")
 
         sessions = await self._read_list(
             "/v2/sessions", "sessions",
@@ -191,27 +237,18 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
         ]
         sessions.sort(key=lambda session: _number(session.get("startDate")) or 0, reverse=True)
 
-        if any(session.get("tokenId") for session in sessions) and time.monotonic() >= self._next_rfid_poll:
-            self._next_rfid_poll = time.monotonic() + RFID_REFRESH_SECONDS
-            try:
-                cards = await self._read_list("/v2/rfids", "tokens")
-            except UpdateFailed:
-                # Die Sitzungen bleiben auch ohne Leserechte für die Kartenliste nutzbar.
-                _LOGGER.debug("KEBA-RFID-Namen konnten nicht aktualisiert werden")
-            else:
-                self._card_names = {
-                    str(card["id"]): card["name"].strip()
-                    for card in cards
-                    if card.get("id") and isinstance(card.get("name"), str)
-                    and card["name"].strip() and card["name"].strip() != str(card["id"])
-                }
+        self._session_tokens = {
+            str(token).strip() for session in sessions
+            if (token := session.get("tokenId")) and str(token).strip()
+        }
+        card_names = {token: card["name"] for token, card in self._registered_cards.items()}
 
         completed = []
         active = None
         for session in sessions:
             if session.get("status") == "CLOSED" or _date(session.get("endDate")):
                 if len(completed) < HISTORY_LIMIT:
-                    completed.append(_session_row(session, self._card_names))
+                    completed.append(_session_row(session, card_names))
             elif active is None and wallbox.get("sessionActive") is not False:
-                active = _session_row(session, self._card_names)
+                active = _session_row(session, card_names)
         return {"sessions": completed, "active_session": active}

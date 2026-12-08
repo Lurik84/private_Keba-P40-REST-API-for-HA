@@ -3,6 +3,7 @@ import logging
 import time
 from datetime import timedelta
 
+from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -25,6 +26,8 @@ from .const import (
     PHASE_COUNTS,
 )
 from .dashboard import async_register_dashboard
+from .history import KebaHistoryCoordinator
+from .rfid import async_register_rfid_actions
 from .migrations import async_run_migrations
 
 PHASE_SWITCH_TIMEOUT = 30
@@ -63,6 +66,7 @@ def charging_target(
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
+    async_register_rfid_actions(hass)
     return True
 
 
@@ -77,6 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    coordinator.history.async_start_monitoring(entry)
 
     try:
         await async_register_dashboard(hass, entry)
@@ -114,6 +119,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.charging_power_budget = None
         self.requested_phases = None
         self.charging_progress = None
+        self.history = KebaHistoryCoordinator(hass, self)
         self.single_phase_max = (
             MAX_SINGLE_PHASE_CURRENT_MA
             if entry.options.get(CONF_ENABLE_20_A_SINGLE_PHASE)
@@ -471,36 +477,44 @@ class KebaCoordinator(DataUpdateCoordinator):
                     f"Stromlimit setzen fehlgeschlagen: {response.status} {detail}"
                 )
 
-    async def start_charging(self):
+    async def start_charging_with_selected_card(self):
+        async with self._charging_lock:
+            token_id = self.history.selected_card
+            if token_id is None or token_id not in self.history.cards:
+                raise HomeAssistantError("Bitte zuerst eine verfügbare RFID-Testkarte auswählen")
+            await self.start_charging(token_id=token_id)
+
+    async def start_charging(self, *, token_id=None):
         if not self.token or time.time() > self.expiry:
             await self._get_token()
 
-        wallboxes = self.data.get("wallboxes") or []
-        if not wallboxes:
+        serial = self.wallbox.get("serialNumber")
+        if not serial:
             raise UpdateFailed("Keine Wallbox gefunden")
 
-        serial = wallboxes[0].get("serialNumber")
-
         url = f"https://{self.host}:8443/v2/wallboxes/{serial}/start-charging"
-
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/json",
         }
-
-        async with self.session.post(
-            url,
-            headers=headers,
-            ssl=False,
-        ) as resp:
-            if resp.status not in [200, 204]:
-                text = await resp.text()
-                raise UpdateFailed(
-                    f"Start charging fehlgeschlagen: {resp.status} {text}"
-                )
+        try:
+            async with self.session.post(
+                url, headers=headers, ssl=False,
+                params={"id": token_id} if token_id is not None else None,
+                timeout=20,
+            ) as resp:
+                if resp.status not in (200, 204):
+                    if token_id is not None:
+                        # Fehlertext und URL können den Kartencode enthalten.
+                        raise HomeAssistantError(f"RFID-Teststart fehlgeschlagen (HTTP {resp.status})")
+                    text = await resp.text()
+                    raise UpdateFailed(f"Start charging fehlgeschlagen: {resp.status} {text}")
+        except (ClientError, TimeoutError):
+            if token_id is not None:
+                raise HomeAssistantError("Keine verwertbare Antwort auf den RFID-Teststart") from None
+            raise
 
         await self.async_request_refresh()
-
 
     async def stop_charging(self):
         if not self.token or time.time() > self.expiry:
