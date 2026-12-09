@@ -4,6 +4,27 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.4.0 – Startwerte für Direktladen und PV-Laden
+
+Im automatisch angelegten Dashboard steht unter **Laden → Ladesteuerung** der Umschalter **Lademodus**. Wähle den Modus vor der DKV-Freigabe und warte, bis der Wechsel abgeschlossen ist.
+
+| Lademodus | Startwert |
+| --- | --- |
+| **Direktladen** | Drei Phasen mit **16.000 mA je Phase**, nominal **11.040 W** bei 230 V. Als Sollwert stehen **11.000 W** im Wattfeld. Auch bei aktiviertem 22-kW-Profil lädt dieser Modus mit dem 11-kW-Limit. |
+| **PV-Laden** | Eine Phase mit **6.000 mA**, nominal **1.380 W**. Dieser positive Startwert ermöglicht die Freigabe der Ladung. Nach der Freigabe kannst du den Strom oder die Leistung manuell ändern oder mit **Laden pausieren** auf 0 mA gehen. |
+
+Der Umschalter setzt nur Phasenzahl und Stromlimit. Gib den Ladevorgang anschließend wie gewohnt per DKV-Karte oder Portal frei. Der RFID-Teststart bleibt eine separate Aktion. Die gewählte Einstellung bleibt über einen HA-Neustart erhalten. Im Leerlauf werden die gewählten Startwerte nach Neustart und nach Ende einer Sitzung bei Bedarf erneut gesetzt. Wenn eine Sitzung noch aktiv oder pausiert ist, werden ihr Stromlimit und ihre Phasenzahl beim Neustart nicht überschrieben.
+
+Im Direktladen ist die positive Ladegrenze in HA auf 11 kW festgelegt. Eine manuelle Ladepause bleibt möglich. Um innerhalb einer weiterhin autorisierten Sitzung mit 11 kW fortzusetzen, wähle den Modus erneut oder setze **11.000 W**. Beim Upgrade bleibt der Modus bis zur ersten Auswahl offen. Dadurch ändert die Installation keine bestehende Ladegrenze.
+
+### Geplant für eine spätere PV-Regelung
+
+- Ein HA-Leistungssensor für verfügbaren PV-Überschuss in Watt.
+- Ein zweiter HA-Leistungssensor für den saldierten Netzfluss am Hausanschluss mit Bezug und Einspeisung in Watt.
+- Ein optionaler HA-Sensor für den aktuellen Fahrzeug-Akkustand in Prozent. Damit lässt sich später ein Ziel wie **mindestens 50 % bis zum nächsten Morgen** ergänzen.
+
+Die Regelung zum Hoch- und Heruntersetzen der Ladeleistung, die Wartezeit bis zur automatischen Pause und die Entscheidung für eine Nachtladung werden in einem späteren Schritt festgelegt.
+
 ## Version 0.3.5 – Watt-Anzeige aus den Wallbox-Daten
 
 Wenn Home Assistant nach einem Neustart oder einer manuellen Phasenwahl noch kein Wattbudget hat, zeigt das Wattfeld die nominale Ladeleistungsgrenze aus Stromlimit und Phasenzahl an. Bei drei Phasen und 16.000 mA sind das **11.040 W**. Die Anzeige funktioniert auch im Leerlauf, wenn die separat gemessene Leistung **0 kW** beträgt. Sobald du ein Wattbudget eingibst, zeigt das Feld wieder den angeforderten Wert.

@@ -19,6 +19,7 @@ _ENTITY_IDS = {
     "sensor.wallbox_ladesteuerung": "charging_control",
     "number.wallbox_ladeleistungsgrenze": "charging_power_limit",
     "number.wallbox_maximalstrom": "max_current",
+    "select.wallbox_lademodus": "charging_mode",
     "select.wallbox_phasen": "phase_select",
     "button.laden_pausieren": "pause_charging",
     "select.rfid_testkarte": "rfid_test_card",

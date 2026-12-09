@@ -9,6 +9,8 @@ views:
         show_header_toggle: false
         entities:
           - sensor.wallbox_ladesteuerung
+          - entity: select.wallbox_lademodus
+            name: Lademodus
           - entity: number.wallbox_ladeleistungsgrenze
             name: Ladeleistungsgrenze
           - entity: number.wallbox_maximalstrom

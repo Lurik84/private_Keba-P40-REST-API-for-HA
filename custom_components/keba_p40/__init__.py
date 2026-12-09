@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
@@ -14,9 +14,14 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    CHARGING_MODE_BUDGETS,
+    CHARGING_MODE_DIRECT,
+    CONF_CHARGING_MODE,
     CONF_ENABLE_20_A_SINGLE_PHASE,
     CONF_ENABLE_22_KW,
     CURRENT_STEP_MA,
+    DIRECT_CHARGING_POWER_W,
+    DIRECT_NOMINAL_POWER_W,
     DOMAIN,
     MAX_CURRENT_MA,
     MAX_SINGLE_PHASE_CURRENT_MA,
@@ -86,6 +91,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(coordinator.history.async_add_listener(coordinator.match_session_metrics))
     coordinator.history.async_start_monitoring(entry)
+    entry.async_on_unload(coordinator.async_add_listener(coordinator.observe_charging_mode))
+    coordinator.observe_charging_mode()
 
     try:
         await async_register_dashboard(hass, entry)
@@ -121,6 +128,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.token = None
         self.expiry = 0
         self._charging_lock = asyncio.Lock()
+        self._was_ready_for_session = False
         self.charging_power_budget = None
         self.requested_phases = None
         self.charging_progress = None
@@ -274,6 +282,8 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     @property
     def max_charging_power(self):
+        if self.charging_mode == CHARGING_MODE_DIRECT:
+            return DIRECT_NOMINAL_POWER_W
         return 3 * NOMINAL_VOLTAGE * self.three_phase_max // 1_000
 
     @staticmethod
@@ -287,6 +297,8 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     @property
     def current_limit(self):
+        if self.charging_mode == CHARGING_MODE_DIRECT:
+            return MAX_CURRENT_MA
         return self._phase_current_limit(
             self.selected_phases, self.single_phase_max, self.three_phase_max
         )
@@ -322,76 +334,144 @@ class KebaCoordinator(DataUpdateCoordinator):
         # Die Anzeige aktualisieren, ohne auf den nächsten REST-Poll zu warten.
         self.async_update_listeners()
 
-    async def set_charging_power(self, watts: int):
-        """Setze die Wattgrenze innerhalb der von DKV freigegebenen Sitzung."""
-        async with self._charging_lock:
-            if not 0 <= watts <= self.max_charging_power:
-                raise HomeAssistantError("Wattbudget liegt außerhalb des gültigen Bereichs")
+    @property
+    def charging_mode(self):
+        mode = self.entry.options.get(CONF_CHARGING_MODE)
+        return mode if mode in CHARGING_MODE_BUDGETS else None
 
-            # Auch Änderungen außerhalb von Home Assistant berücksichtigen.
-            await self.async_refresh()
-            serial = self.wallbox.get("serialNumber")
-            if not self.last_update_success or not serial:
-                raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
+    @property
+    def _ready_for_session(self):
+        return (
+            self.wallbox.get("sessionActive") is not True
+            and self.wallbox.get("state") in ("IDLE", "READY_FOR_CHARGING")
+        )
 
-            current = self.max_current
-            # Der letzte erfolgreiche Phasenbefehl zählt für die nächste
-            # Auswahl, da phaseUsed noch den alten Modus melden kann.
-            current_phases = self.selected_phases
-            phases, target_current = charging_target(
-                watts, self.single_phase_max, self.three_phase_max, current_phases
+    @callback
+    def observe_charging_mode(self):
+        """Arbeite Startwerte nur beim Laden der Integration oder am Sitzungsende nach."""
+        if not self.last_update_success:
+            return
+
+        ready = self._ready_for_session
+        became_ready = ready and not self._was_ready_for_session
+        self._was_ready_for_session = ready
+        if became_ready and self.charging_mode is not None:
+            self.entry.async_create_background_task(
+                self.hass, self._prepare_next_session(), "keba_prepare_next_session"
             )
-            if phases is not None and current is None:
-                raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
+
+    async def _prepare_next_session(self):
+        async with self._charging_lock:
+            mode = self.charging_mode
+            if mode is None or not self._ready_for_session:
+                return
+
+            budget = CHARGING_MODE_BUDGETS[mode]
+            target = charging_target(
+                budget, self.single_phase_max, self.three_phase_max, self.selected_phases
+            )
+            if target == (self.selected_phases, self.max_current):
+                return
 
             try:
-                if target_current == 0:
-                    self._set_charging_progress("Ladepause angefordert")
-                if phases is not None and phases != current_phases:
-                    # Beim Wechsel auf eine Phase zuerst auf Mindeststrom
-                    # absenken. Eine laufende 0-mA-Pause bleibt bestehen.
-                    switch_current = MIN_CURRENT_MA if phases == 1 else target_current
-                    if current > switch_current:
-                        await self._write_max_current(switch_current)
-                        current = switch_current
-                        self._set_charging_progress("Strom abgesenkt – Phasenwechsel folgt")
-                        await asyncio.sleep(CURRENT_SETTLE_SECONDS)
-                    self._set_charging_progress(
-                        "Schaltet auf 1 Phase um" if phases == 1 else "Schaltet auf 3 Phasen um"
-                    )
-                    await self._request_phases(serial, phases)
-                    self.requested_phases = phases
-                    self.async_update_listeners()
-                    # Die P40 pausiert kurz. phaseUsed kann der Umschaltung
-                    # hinterherlaufen und dient hier nur als Statusanzeige.
-                    await asyncio.sleep(PHASE_SWITCH_SETTLE_SECONDS)
+                await self._apply_charging_power(budget, idle_only=True)
+            except (HomeAssistantError, ClientError, TimeoutError) as err:
+                _LOGGER.warning("KEBA-Startwerte konnten nicht gesetzt werden: %s", err)
 
-                # Nach der Umschaltzeit das Zielstromlimit setzen.
-                if current != target_current:
-                    await self._write_max_current(target_current)
-                if phases is not None:
-                    self.requested_phases = phases
-                self.charging_power_budget = watts if target_current else 0
-                if target_current:
-                    self._set_charging_progress("Zielstrom gesetzt")
-                else:
-                    self.async_update_listeners()
-            except (Exception, asyncio.CancelledError):
-                # Die Wallbox kann einen Teil der Befehle übernommen haben.
-                self.charging_power_budget = None
-                raise
+    async def set_charging_mode(self, mode: str):
+        if mode not in CHARGING_MODE_BUDGETS:
+            raise HomeAssistantError("Dieser Lademodus ist nicht verfügbar")
+
+        async with self._charging_lock:
+            await self._apply_charging_power(CHARGING_MODE_BUDGETS[mode])
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, CONF_CHARGING_MODE: mode}
+            )
+            self.async_update_listeners()
+
+    async def set_charging_power(self, watts: int):
+        """Setze die Wattgrenze für die Wallbox."""
+        async with self._charging_lock:
+            if (
+                self.charging_mode == CHARGING_MODE_DIRECT
+                and watts != 0
+                and not DIRECT_CHARGING_POWER_W <= watts <= DIRECT_NOMINAL_POWER_W
+            ):
+                raise HomeAssistantError("Im Direktladen beträgt die Ladegrenze 11 kW")
+            await self._apply_charging_power(watts)
+
+    async def _apply_charging_power(self, watts: int, *, idle_only=False):
+        if not 0 <= watts <= self.max_charging_power:
+            raise HomeAssistantError("Wattbudget liegt außerhalb des gültigen Bereichs")
+
+        # Auch Änderungen außerhalb von Home Assistant berücksichtigen.
+        await self.async_refresh()
+        serial = self.wallbox.get("serialNumber")
+        if not self.last_update_success or not serial:
+            raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
+        if idle_only and not self._ready_for_session:
+            return
+
+        current = self.max_current
+        # Der letzte erfolgreiche Phasenbefehl zählt für die nächste
+        # Auswahl, da phaseUsed noch den alten Modus melden kann.
+        current_phases = self.selected_phases
+        phases, target_current = charging_target(
+            watts, self.single_phase_max, self.three_phase_max, current_phases
+        )
+        if phases is not None and current is None:
+            raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
+
+        try:
+            if target_current == 0:
+                self._set_charging_progress("Ladepause angefordert")
+            if phases is not None and phases != current_phases:
+                # Beim Wechsel auf eine Phase zuerst auf Mindeststrom
+                # absenken. Eine laufende 0-mA-Pause bleibt bestehen.
+                switch_current = MIN_CURRENT_MA if phases == 1 else target_current
+                if current > switch_current:
+                    await self._write_max_current(switch_current)
+                    current = switch_current
+                    self._set_charging_progress("Strom abgesenkt – Phasenwechsel folgt")
+                    await asyncio.sleep(CURRENT_SETTLE_SECONDS)
+                self._set_charging_progress(
+                    "Schaltet auf 1 Phase um" if phases == 1 else "Schaltet auf 3 Phasen um"
+                )
+                await self._request_phases(serial, phases)
+                self.requested_phases = phases
+                self.async_update_listeners()
+                # Die P40 pausiert kurz. phaseUsed kann der Umschaltung
+                # hinterherlaufen und dient hier nur als Statusanzeige.
+                await asyncio.sleep(PHASE_SWITCH_SETTLE_SECONDS)
+
+            # Nach der Umschaltzeit das Zielstromlimit setzen.
+            if current != target_current:
+                await self._write_max_current(target_current)
+            if phases is not None:
+                self.requested_phases = phases
+            self.charging_power_budget = watts if target_current else 0
+            if target_current:
+                self._set_charging_progress("Zielstrom gesetzt")
+            else:
+                self.async_update_listeners()
+        except (Exception, asyncio.CancelledError):
+            # Die Wallbox kann einen Teil der Befehle übernommen haben.
+            self.charging_power_budget = None
+            raise
+        finally:
+            # Auch einen teilweise ausgeführten Auftrag in HA sichtbar machen.
+            try:
+                await self.async_refresh()
             finally:
-                # Auch einen teilweise ausgeführten Auftrag in HA sichtbar machen.
-                try:
-                    await self.async_refresh()
-                finally:
-                    self._set_charging_progress(None)
+                self._set_charging_progress(None)
 
     async def set_phases(self, phases: int):
         if phases not in (1, 3):
             raise ValueError("Nur 1 oder 3 Phasen erlaubt")
 
         async with self._charging_lock:
+            if self.charging_mode == CHARGING_MODE_DIRECT and phases != 3:
+                raise HomeAssistantError("Direktladen verwendet drei Phasen")
             await self.async_refresh()
             serial = self.wallbox.get("serialNumber")
             current = self.max_current
@@ -441,6 +521,11 @@ class KebaCoordinator(DataUpdateCoordinator):
     async def set_max_current(self, current: int):
         """Bediene das Stromlimit über den manuellen Regler oder Pause-Button."""
         async with self._charging_lock:
+            if self.charging_mode == CHARGING_MODE_DIRECT and current != 0:
+                if current != MAX_CURRENT_MA:
+                    raise HomeAssistantError("Im Direktladen beträgt das Limit 16.000 mA")
+                await self._apply_charging_power(DIRECT_CHARGING_POWER_W)
+                return
             if current != 0 and not MIN_CURRENT_MA <= current <= self.current_limit:
                 raise HomeAssistantError("Stromlimit liegt außerhalb des gültigen Bereichs")
             self.charging_power_budget = None

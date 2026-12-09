@@ -2,13 +2,14 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CHARGING_MODE_BUDGETS, DOMAIN
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     async_add_entities([
+        KebaChargingModeSelect(coordinator, entry),
         KebaPhaseSelect(coordinator, entry),
         KebaRfidSelect(coordinator.history, entry),
     ])
@@ -50,6 +51,29 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
             "model": "KeContact P40",
         }
 
+
+
+class KebaChargingModeSelect(CoordinatorEntity, SelectEntity):
+    _attr_name = "Wallbox Lademodus"
+    _attr_icon = "mdi:ev-station"
+    _attr_options = list(CHARGING_MODE_BUDGETS)
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_charging_mode"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": "KEBA P40 Wallbox",
+            "manufacturer": "KEBA",
+            "model": "KeContact P40",
+        }
+
+    @property
+    def current_option(self):
+        return self.coordinator.charging_mode
+
+    async def async_select_option(self, option: str):
+        await self.coordinator.set_charging_mode(option)
 
 
 class KebaRfidSelect(CoordinatorEntity, SelectEntity):
