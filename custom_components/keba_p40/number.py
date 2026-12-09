@@ -11,6 +11,7 @@ from .const import (
     CURRENT_STEP_MA,
     DOMAIN,
     MIN_CURRENT_MA,
+    NOMINAL_VOLTAGE,
 )
 
 
@@ -107,12 +108,25 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
 
     @property
     def native_value(self):
-        # Angefordertes Budget oder nominale Ladeleistung nach manueller Änderung.
         budget = self.coordinator.charging_power_budget
-        if budget is None and self.coordinator.charging_progress is None:
-            if self.coordinator.wallbox.get("state") == "SUSPENDED":
-                return 0
-        return budget
+        if budget is not None:
+            return budget
+
+        if (
+            self.coordinator.charging_progress is None
+            and self.coordinator.wallbox.get("state") == "SUSPENDED"
+        ):
+            return 0
+
+        # Nach einem Neustart oder einer manuellen Phasenwahl ist kein
+        # Wattbudget gesetzt. Dann zählt das von der Box gelesene Stromlimit.
+        current = self.coordinator.max_current
+        if current == 0:
+            return 0
+        phases = self.coordinator.selected_phases
+        if current is None or current < 0 or phases is None:
+            return None
+        return phases * NOMINAL_VOLTAGE * current // 1_000
 
     async def async_set_native_value(self, value: float):
         await self.coordinator.set_charging_power(int(value))
