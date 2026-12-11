@@ -2,16 +2,21 @@
   "options": {
     "step": {
       "init": {
-        "title": "Ladegrenzen",
+        "title": "Ladegrenzen und RFID-Kartennamen",
         "data": {
           "enable_22_kw": "22 kW dreiphasig aktivieren",
-          "enable_20_a_single_phase": "20 A einphasig aktivieren"
+          "enable_20_a_single_phase": "20 A einphasig aktivieren",
+          "rfid_aliases": "Lokale RFID-Kartennamen"
+        },
+        "data_description": {
+          "rfid_aliases": "Eine Karte pro Zeile, zum Beispiel A1B2C3D4 = Dienstwagen."
         }
       }
     },
     "error": {
       "integration_not_loaded": "Die Integration ist derzeit nicht geladen.",
-      "limit_update_failed": "Die Ladegrenze konnte nicht übernommen werden."
+      "limit_update_failed": "Die Ladegrenze konnte nicht übernommen werden.",
+      "invalid_rfid_aliases": "Gib pro Zeile einen eindeutigen RFID-Code und einen Namen im Format CODE = Name ein."
     }
   }
 }

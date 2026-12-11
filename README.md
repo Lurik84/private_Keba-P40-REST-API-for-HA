@@ -4,6 +4,15 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.4.1 – Ladepause fortsetzen, RFID-Namen und Monatsübersicht
+
+- **REST und Messwerte.** Der normale Statusabruf bleibt bei **30 Sekunden**. Leseabfragen haben ein Zeitlimit und können nach einer HTTP-401-Antwort einmal mit einem neuen Token wiederholt werden. Ein Fehler beim Abruf des Lastmanagements, des PV-Status oder der Historie lässt die übrigen Statusdaten verfügbar. Bei einem fehlenden Zählerstand zeigt Home Assistant einen unbekannten Wert an. Eine als `SUSPENDED` gemeldete Wallbox zeigt bei fehlender Leistungsangabe weiterhin **0 kW**.
+- **Laden fortsetzen.** Unter **Laden → Ladesteuerung** kannst du nach **Laden pausieren** das vorherige Wattziel und Stromlimit wiederherstellen. Dafür muss die ursprüngliche Sitzung noch offen und ihr Stromlimit bei 0 mA sein. Die Integration prüft die Sitzungs-ID einmal beim Tastendruck. Die Freigabe über DKV bleibt bestehen, solange DKV die Sitzung offen hält. **Laden stoppen** beendet die Sitzung. Der Wiederaufnahmewert wird im Arbeitsspeicher gehalten und ist nach einem HA-Neustart nicht verfügbar.
+- **RFID-Namen.** Unter **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren** kannst du im Feld **Lokale RFID-Kartennamen** eine Zeile je Karte eingeben, etwa `A1B2C3D4 = Dienstwagen`. Den vollständigen Code bekommst du über die unten beschriebene Admin-Aktion. Lokale Namen haben Vorrang vor den Namen der Wallbox. Das Speichern der Namen benötigt keinen Wallbox-Abruf.
+- **Monat nach RFID-Karte.** Unter **Ladevorgänge** stehen Anzahl und kWh je Karte für abgeschlossene Sitzungen mit Start im aktuellen Kalendermonat. Die Monatsübersicht nutzt bis zu **64 Sitzungen** aus demselben Historienabruf. Bei erreichtem Limit innerhalb des Monats oder fehlenden kWh zeigt die Karte einen Hinweis. Sitzungen ohne übermittelte Karte erscheinen unter **Ohne RFID-Zuordnung**.
+
+Für den Gerätetest starte eine Ladung über DKV, setze beispielsweise **3.000 W** und drücke **Laden pausieren**. Drücke bei weiterhin offener Sitzung **Laden fortsetzen** und prüfe das wiederhergestellte Wattziel. Prüfe danach, dass **Laden stoppen** den Fortsetzen-Knopf deaktiviert.
+
 ## Version 0.4.0 – Startwerte für Direktladen und PV-Laden
 
 Im automatisch angelegten Dashboard steht unter **Laden → Ladesteuerung** der Umschalter **Lademodus**. Wähle den Modus vor der DKV-Freigabe und warte, bis der Wechsel abgeschlossen ist.
@@ -15,7 +24,7 @@ Im automatisch angelegten Dashboard steht unter **Laden → Ladesteuerung** der 
 
 Der Umschalter setzt nur Phasenzahl und Stromlimit. Gib den Ladevorgang anschließend wie gewohnt per DKV-Karte oder Portal frei. Der RFID-Teststart bleibt eine separate Aktion. Die gewählte Einstellung bleibt über einen HA-Neustart erhalten. Im Leerlauf werden die gewählten Startwerte nach Neustart und nach Ende einer Sitzung bei Bedarf erneut gesetzt. Wenn eine Sitzung noch aktiv oder pausiert ist, werden ihr Stromlimit und ihre Phasenzahl beim Neustart nicht überschrieben.
 
-Im Direktladen ist die positive Ladegrenze in HA auf 11 kW festgelegt. Eine manuelle Ladepause bleibt möglich. Um innerhalb einer weiterhin autorisierten Sitzung mit 11 kW fortzusetzen, wähle den Modus erneut oder setze **11.000 W**. Beim Upgrade bleibt der Modus bis zur ersten Auswahl offen. Dadurch ändert die Installation keine bestehende Ladegrenze.
+Im Direktladen ist die positive Ladegrenze in HA auf 11 kW festgelegt. Eine manuelle Ladepause bleibt möglich. Innerhalb einer weiterhin autorisierten Sitzung kannst du **Laden fortsetzen** drücken oder **11.000 W** setzen. Beim Upgrade von einer älteren Version ohne Modus bleibt der Modus bis zur ersten Auswahl offen. Dadurch ändert die Installation keine bestehende Ladegrenze.
 
 ### Geplant für eine spätere PV-Regelung
 
@@ -53,7 +62,7 @@ Das automatisch angelegte Dashboard hat unter **Laden** einen Bereich **RFID-Sta
 
 Version **0.3.1** ergänzt ein automatisch angelegtes Dashboard und reduziert die REST-Aufrufe für die Ladehistorie. Die letzten zehn abgeschlossenen Ladevorgänge sowie eine eventuell laufende Sitzung stehen im Sensor **Wallbox Ladehistorie** zur Verfügung.
 
-Die Historie wird beim Laden der Integration, beim erkannten Sitzungsbeginn und ungefähr 20 Sekunden nach erkanntem Sitzungsende aktualisiert. Der Beginn ergibt sich aus dem Wallbox-Status `sessionActive`. Für Firmware ohne dieses Feld und als Gegenprobe gibt es einen Abruf im Abstand von **sechs Stunden**. Die Erkennung nutzt den normalen Statusabruf der Wallbox. Eine Ladepause oder ein Phasenwechsel löst beim unveränderten Sitzungsstatus keinen zusätzlichen Abruf aus. Live-Leistung und Phasenströme aktualisieren sich wie bisher. Die in der Ladehistorie angezeigte Energie einer laufenden Sitzung entspricht dem letzten Historienabruf.
+Die Historie wird beim Laden der Integration, beim erkannten Sitzungsbeginn und ungefähr 20 Sekunden nach erkanntem Sitzungsende aktualisiert. Der Beginn ergibt sich aus dem Wallbox-Status `sessionActive`. Für Firmware ohne dieses Feld und als Gegenprobe gibt es einen Abruf im Abstand von **sechs Stunden**. Die Erkennung nutzt den normalen Statusabruf der Wallbox. Eine Ladepause oder ein Phasenwechsel löst beim unveränderten Sitzungsstatus keinen zusätzlichen Abruf aus. Die in der Ladehistorie angezeigte Energie einer laufenden Sitzung entspricht dem letzten Historienabruf.
 
 | Anzeige | Datenquelle |
 | --- | --- |
@@ -68,7 +77,7 @@ Die Dashboard-Entitäten veröffentlichen keine vollständigen RFID-IDs oder Zah
 
 ### Bedienen im Dashboard
 
-Im Bereich **Ladesteuerung** kannst du ein Wattbudget eingeben, den Strom pro Phase manuell begrenzen, zwischen einer und drei Phasen wählen oder die Ladung pausieren. Während eines automatischen Phasenwechsels zeigt der Statussensor den laufenden Schritt an. Nach **Laden pausieren** setzt du ein positives Stromlimit oder Wattbudget, um eine weiterhin freigegebene Sitzung fortzusetzen. Bei DKV erfolgt die ursprüngliche Ladefreigabe weiterhin per RFID-Karte oder DKV-Portal.
+Im Bereich **Ladesteuerung** kannst du ein Wattbudget eingeben, den Strom pro Phase manuell begrenzen, zwischen einer und drei Phasen wählen oder die Ladung pausieren. Während eines automatischen Phasenwechsels zeigt der Statussensor den laufenden Schritt an. Nach **Laden pausieren** kannst du eine weiterhin freigegebene Sitzung mit **Laden fortsetzen** oder einem bewusst neu gesetzten Stromlimit bzw. Wattbudget fortsetzen. Bei DKV erfolgt die ursprüngliche Ladefreigabe weiterhin per RFID-Karte oder DKV-Portal.
 
 ### Screenshots aus Home Assistant
 

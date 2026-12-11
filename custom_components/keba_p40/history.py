@@ -1,18 +1,20 @@
 """Read-only session history and RFID names for the dashboard."""
 
-import asyncio
 import logging
 import time
 from datetime import UTC, datetime, timedelta
 from math import isfinite
 
-from aiohttp import ClientError
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .const import CONF_RFID_ALIASES
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY_LIMIT = 10
+SESSION_FETCH_LIMIT = 64
 RFID_REFRESH_SECONDS = 600
 SESSION_END_DELAY_SECONDS = 20
 
@@ -79,6 +81,10 @@ def _session_row(session, card_names):
     }
 
 
+def _session_finished(session):
+    return session.get("status") == "CLOSED" or _date(session.get("endDate")) is not None
+
+
 class KebaHistoryCoordinator(DataUpdateCoordinator):
     """Poll independently so unavailable history cannot delay charging commands."""
 
@@ -90,6 +96,9 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
         self.wallbox_coordinator = wallbox_coordinator
         self._registered_cards = {}
         self._session_tokens = set()
+        self._card_aliases = wallbox_coordinator.entry.options.get(CONF_RFID_ALIASES, {})
+        self._sessions = None
+        self._sample_limit_reached = False
         self.selected_card = None
         self._next_rfid_poll = 0
         self._session_active = None
@@ -148,32 +157,31 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             )
 
     async def _read_list(self, path, key, *, params=None):
-        coordinator = self.wallbox_coordinator
-        try:
-            async with asyncio.timeout(5):
-                async with coordinator.session.get(
-                    f"https://{coordinator.host}:8443{path}",
-                    headers={"Authorization": f"Bearer {coordinator.token}"},
-                    params=params,
-                    ssl=False,
-                ) as response:
-                    if response.status != 200:
-                        raise UpdateFailed(f"KEBA {path}: HTTP {response.status}")
-                    body = await response.json()
-        except (ClientError, TimeoutError, ValueError) as err:
-            raise UpdateFailed(f"KEBA {path}: Abfrage fehlgeschlagen") from err
+        body = await self.wallbox_coordinator.async_read_json(path, params=params, timeout=5)
 
-        items = body.get(key) if isinstance(body, dict) else None
+        items = body.get(key)
         if not isinstance(items, list):
             raise UpdateFailed(f"KEBA {path}: Unerwartetes Antwortformat")
         return [item for item in items if isinstance(item, dict)]
 
     @property
     def cards(self):
-        return {
+        known_cards = {
             **{token: {"source": "session"} for token in self._session_tokens},
             **self._registered_cards,
         }
+        return {
+            token: {**card, "name": self._card_aliases[token]} if token in self._card_aliases else card
+            for token, card in known_cards.items()
+        }
+
+    @callback
+    def set_card_aliases(self, aliases):
+        self._card_aliases = aliases
+        if self.last_update_success and self._sessions is not None:
+            self.async_set_updated_data(self._summarize_sessions())
+        else:
+            self.async_update_listeners()
 
     @property
     def card_options(self):
@@ -205,28 +213,22 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
         self._registered_cards = registered
         self.async_update_listeners()
 
-    async def _async_update_data(self):
+    async def _read_sessions(self, limit):
         coordinator = self.wallbox_coordinator
         wallbox = coordinator.wallbox
         serial = wallbox.get("serialNumber")
-        if not coordinator.last_update_success or not serial or not coordinator.token:
+        if not coordinator.last_update_success or not serial:
             raise UpdateFailed("KEBA-Wallbox für Ladehistorie nicht verfügbar")
-
-        if time.monotonic() >= self._next_rfid_poll:
-            try:
-                await self.async_refresh_cards()
-            except UpdateFailed:
-                # Historische RFID-IDs können auch ohne Kartenliste vorliegen.
-                _LOGGER.debug("KEBA-RFID-Namen konnten nicht aktualisiert werden")
 
         sessions = await self._read_list(
             "/v2/sessions", "sessions",
             params={
-                "offset": 0, "limit": 2 * HISTORY_LIMIT,
+                "offset": 0, "limit": limit,
                 "orderField": "SESSION_START_DATE", "orderDir": "DESC",
                 "filters": f"SOCKET_SERIAL_NUMBER={serial}",
             },
         )
+        limit_reached = len(sessions) >= limit
         sessions = [
             session for session in sessions
             if str(session.get("wallboxSerialNumber")) == str(serial)
@@ -236,19 +238,76 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             )
         ]
         sessions.sort(key=lambda session: _number(session.get("startDate")) or 0, reverse=True)
+        return sessions, limit_reached
 
+    @property
+    def active_session_id(self):
+        active = (self.data or {}).get("active_session")
+        return active["id"] if self.last_update_success and active else None
+
+    async def async_check_active_session_id(self):
+        """Check the latest session on demand before restoring the charging limit."""
+        sessions, _ = await self._read_sessions(1)
+        if sessions and not _session_finished(sessions[0]):
+            return sessions[0].get("id")
+        return None
+
+    async def _async_update_data(self):
+        coordinator = self.wallbox_coordinator
+        if not coordinator.last_update_success or not coordinator.wallbox.get("serialNumber"):
+            raise UpdateFailed("KEBA-Wallbox für Ladehistorie nicht verfügbar")
+
+        if time.monotonic() >= self._next_rfid_poll:
+            try:
+                await self.async_refresh_cards()
+            except UpdateFailed:
+                _LOGGER.debug("KEBA-RFID-Namen konnten nicht aktualisiert werden")
+
+        self._sessions, self._sample_limit_reached = await self._read_sessions(SESSION_FETCH_LIMIT)
         self._session_tokens = {
-            str(token).strip() for session in sessions
+            str(token).strip() for session in self._sessions
             if (token := session.get("tokenId")) and str(token).strip()
         }
-        card_names = {token: card["name"] for token, card in self._registered_cards.items()}
+        return self._summarize_sessions()
 
+    def _summarize_sessions(self):
+        card_names = {token: card.get("name") for token, card in self.cards.items()}
+        card_labels = {token: label for label, token in self.card_options.items()}
+        wallbox = self.wallbox_coordinator.wallbox
+        today = dt_util.now()
+        month_start = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        month_start_ms = month_start.timestamp() * 1_000
+        card_totals = {}
+        missing_energy = False
         completed = []
         active = None
-        for session in sessions:
-            if session.get("status") == "CLOSED" or _date(session.get("endDate")):
+        for session in self._sessions:
+            if _session_finished(session):
+                row = _session_row(session, card_names)
                 if len(completed) < HISTORY_LIMIT:
-                    completed.append(_session_row(session, card_names))
+                    completed.append(row)
+                if (_number(session.get("startDate")) or 0) >= month_start_ms:
+                    token = str(session.get("tokenId") or "").strip()
+                    label = card_labels.get(token, "Ohne RFID-Zuordnung")
+                    totals = card_totals.setdefault(label, {"card": label, "count": 0, "kwh": None})
+                    totals["count"] += 1
+                    if row["energy_kwh"] is not None:
+                        totals["kwh"] = (totals["kwh"] or 0) + row["energy_kwh"]
+                    else:
+                        missing_energy = True
             elif active is None and wallbox.get("sessionActive") is not False:
                 active = _session_row(session, card_names)
-        return {"sessions": completed, "active_session": active}
+
+        oldest_start = _number(self._sessions[-1].get("startDate")) if self._sessions else None
+        return {
+            "sessions": completed,
+            "active_session": active,
+            "month_summary": {
+                "month": month_start.strftime("%m.%Y"),
+                "missing_energy": missing_energy,
+                "possibly_incomplete": self._sample_limit_reached and (
+                    oldest_start is None or oldest_start >= month_start_ms
+                ),
+                "cards": sorted(card_totals.values(), key=lambda item: item["card"].casefold()),
+            },
+        }

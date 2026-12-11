@@ -11,7 +11,6 @@ from .const import (
     CURRENT_STEP_MA,
     DOMAIN,
     MIN_CURRENT_MA,
-    NOMINAL_VOLTAGE,
 )
 
 
@@ -57,8 +56,7 @@ class KebaMaxCurrentNumber(
 
     @property
     def native_value(self):
-        current = self.coordinator.max_current
-        return MIN_CURRENT_MA if current is None else current
+        return self.coordinator.max_current
 
     async def async_set_native_value(
         self,
@@ -71,7 +69,7 @@ class KebaMaxCurrentNumber(
 
     @property
     def available(self):
-        return self.coordinator.data is not None
+        return super().available and self.coordinator.max_current is not None
 
     @property
     def device_info(self):
@@ -120,13 +118,7 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
 
         # Nach einem Neustart oder einer manuellen Phasenwahl ist kein
         # Wattbudget gesetzt. Dann zählt das von der Box gelesene Stromlimit.
-        current = self.coordinator.max_current
-        if current == 0:
-            return 0
-        phases = self.coordinator.selected_phases
-        if current is None or current < 0 or phases is None:
-            return None
-        return phases * NOMINAL_VOLTAGE * current // 1_000
+        return self.coordinator.nominal_charging_power
 
     async def async_set_native_value(self, value: float):
         await self.coordinator.set_charging_power(int(value))

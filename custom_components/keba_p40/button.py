@@ -12,6 +12,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaRfidStartButton(coordinator, entry),
         KebaStopChargingButton(coordinator, entry),
         KebaPauseChargingButton(coordinator, entry),
+        KebaResumeChargingButton(coordinator, entry),
     ])
 
 
@@ -80,6 +81,21 @@ class KebaPauseChargingButton(BaseKebaButton):
         if self.serial:
             await self.coordinator.set_max_current(0)
 
+
+class KebaResumeChargingButton(BaseKebaButton):
+    _attr_name = "Laden fortsetzen"
+    _attr_icon = "mdi:play-circle"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_resume_charging"
+
+    @property
+    def available(self):
+        return super().available and self.coordinator.resume_available
+
+    async def async_press(self):
+        await self.coordinator.resume_charging()
 
 
 class KebaRfidStartButton(BaseKebaButton):

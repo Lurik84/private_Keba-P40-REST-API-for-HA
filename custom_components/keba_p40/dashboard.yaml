@@ -19,6 +19,8 @@ views:
             name: Phasen manuell
           - entity: button.laden_pausieren
             name: Laden pausieren
+          - entity: button.laden_fortsetzen
+            name: Laden fortsetzen
       - type: entities
         title: RFID-Start testen
         show_header_toggle: false
@@ -109,4 +111,32 @@ views:
               {% else %}
               Die Wallbox hat keine abgeschlossenen Ladevorgänge gemeldet.
               {% endif %}
+              {% endif %}
+          - type: markdown
+            title: Monat nach RFID-Karte
+            content: |
+              {% set history = 'sensor.wallbox_ladehistorie' %}
+              {% set summary = state_attr(history, 'month_summary') %}
+              {% if has_value(history) and summary %}
+              **{{ summary.month }}** · Abgeschlossene Sitzungen mit Start in diesem Monat
+
+              {% if summary.cards %}
+              | Karte | Ladungen | Energie |
+              |---|---:|---:|
+              {% for row in summary.cards -%}
+              | {{ row.card | replace('|', '/') | replace('\n', ' ') | e }} | {{ row.count }} | {{ (row.kwh | round(2)) ~ ' kWh' if row.kwh is not none else '—' }} |
+              {% endfor %}
+              {% else %}
+              Für diesen Monat liegen keine abgeschlossenen Ladevorgänge vor.
+              {% endif %}
+              {% if summary.possibly_incomplete %}
+
+              Die Wallbox hat die maximale Anzahl an Sitzungen für diesen Abruf geliefert. Die Monatssumme kann unvollständig sein.
+              {% endif %}
+              {% if summary.missing_energy %}
+
+              Bei einigen Sitzungen fehlt der Energiewert.
+              {% endif %}
+              {% else %}
+              Die Monatsübersicht ist verfügbar, sobald die Ladehistorie geladen ist.
               {% endif %}

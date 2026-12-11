@@ -2,16 +2,21 @@
   "options": {
     "step": {
       "init": {
-        "title": "Charging limits",
+        "title": "Charging limits and RFID card names",
         "data": {
           "enable_22_kw": "Enable three-phase 22 kW",
-          "enable_20_a_single_phase": "Enable single-phase 20 A"
+          "enable_20_a_single_phase": "Enable single-phase 20 A",
+          "rfid_aliases": "Local RFID card names"
+        },
+        "data_description": {
+          "rfid_aliases": "Enter one card per line, for example A1B2C3D4 = Company car."
         }
       }
     },
     "error": {
       "integration_not_loaded": "The integration is not loaded.",
-      "limit_update_failed": "The charging limit could not be applied."
+      "limit_update_failed": "The charging limit could not be applied.",
+      "invalid_rfid_aliases": "Enter a unique RFID code and a display name on each line in the format CODE = Name."
     }
   }
 }

@@ -7,6 +7,7 @@ from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfEle
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .session_metrics import measurement
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -51,11 +52,12 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def meter(self):
-        return self.wb.get("meter") or {}
+        meter = self.wb.get("meter")
+        return meter if isinstance(meter, dict) else {}
 
     @property
     def available(self):
-        return self.coordinator.data is not None
+        return super().available and bool(self.wb)
 
     @property
     def device_info(self):
@@ -70,7 +72,7 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
         """Hilfsfunktion, um die Daten einer bestimmten Phase (L1, L2, L3) zu extrahieren."""
         lines = self.meter.get("lines") or []
         for line in lines:
-            if line.get("socketPhase") == phase_name:
+            if isinstance(line, dict) and line.get("socketPhase") == phase_name:
                 return line
         return {}
 
@@ -78,7 +80,7 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
 class KebaHistorySensor(BaseSensor):
     _attr_name = "Wallbox Ladehistorie"
     _attr_icon = "mdi:history"
-    _unrecorded_attributes = frozenset({"sessions", "active_session"})
+    _unrecorded_attributes = frozenset({"sessions", "active_session", "month_summary"})
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry)
@@ -273,8 +275,8 @@ class KebaLeistungsfaktSensor(BaseSensor):
 
     @property
     def native_value(self):
-        value = self.meter.get("totalPowerFactor")
-        return (value / 10) if value is not None else 0 
+        value = measurement(self.meter.get("totalPowerFactor"))
+        return value / 10 if value is not None else None
 
 
 class KebaPowerSensor(BaseSensor):
@@ -288,8 +290,10 @@ class KebaPowerSensor(BaseSensor):
 
     @property
     def native_value(self):
-        value = self.meter.get("totalActivePower")
-        return (value / 1000000) if value is not None else 0 
+        value = measurement(self.meter.get("totalActivePower"))
+        if value is not None:
+            return value / 1_000_000
+        return 0 if self.wb.get("state") == "SUSPENDED" else None
 
 
 class KebaEnergySensor(BaseSensor):
@@ -303,8 +307,8 @@ class KebaEnergySensor(BaseSensor):
 
     @property
     def native_value(self):
-        value = self.meter.get("meterValue")
-        return (value / 1000000) if value is not None else 0        
+        value = measurement(self.meter.get("meterValue"))
+        return value / 1_000_000 if value is not None else None
 
 
 class KebaTempSensor(BaseSensor):

@@ -14,7 +14,7 @@ MAX_SAMPLE_GAP_SECONDS = 90
 CHARGING_THRESHOLD_KW = 0.1
 
 
-def _measurement(value):
+def measurement(value):
     if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
         return value
     return None
@@ -111,14 +111,15 @@ class KebaSessionMetrics:
             }
             self._data["active"] = curve
 
-        meter = wallbox.get("meter") or {}
-        meter_value = _measurement(meter.get("meterValue"))
+        meter = wallbox.get("meter")
+        meter = meter if isinstance(meter, dict) else {}
+        meter_value = measurement(meter.get("meterValue"))
         if meter_value is not None:
             if curve["meter_start"] is None:
                 curve["meter_start"] = meter_value
             delta = meter_value - curve["meter_start"]
             curve["observed_energy_kwh"] = round(delta / 1_000_000, 3) if delta >= 0 else None
-        measured = _measurement(meter.get("totalActivePower"))
+        measured = measurement(meter.get("totalActivePower"))
         measured_kw = round(max(0, measured) / 1_000_000, 3) if measured is not None else None
         current = next(
             (config.get("value") for config in configs
@@ -140,7 +141,7 @@ class KebaSessionMetrics:
             line["socketPhase"]: current_ma
             for line in meter.get("lines") or []
             if isinstance(line, dict) and line.get("socketPhase") in ("L1", "L2", "L3")
-            and (current_ma := _measurement(line.get("current"))) is not None
+            and (current_ma := measurement(line.get("current"))) is not None
         }
         active_phases = (
             sum(current_ma > 500 for current_ma in phase_measurements.values())

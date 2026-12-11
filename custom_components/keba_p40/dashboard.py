@@ -22,6 +22,7 @@ _ENTITY_IDS = {
     "select.wallbox_lademodus": "charging_mode",
     "select.wallbox_phasen": "phase_select",
     "button.laden_pausieren": "pause_charging",
+    "button.laden_fortsetzen": "resume_charging",
     "select.rfid_testkarte": "rfid_test_card",
     "button.laden_starten_mit_rfid_test": "rfid_test_start",
     "sensor.wallbox_leistung": "power",
