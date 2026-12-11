@@ -31,8 +31,13 @@ views:
         title: Live
         show_header_toggle: false
         entities:
+          - binary_sensor.ladesitzung_aktiv
+          - binary_sensor.wallbox_ladt
           - sensor.wallbox_leistung
           - sensor.wallbox_energie
+          - sensor.wallbox_energie_der_laufenden_sitzung
+          - sensor.wallbox_dauer_der_laufenden_sitzung
+          - sensor.wallbox_karte_der_laufenden_sitzung
           - sensor.wallbox_phasenauswahl
           - sensor.wallbox_aktive_ladephasen
           - sensor.wallbox_angebotener_ladestrom
@@ -54,10 +59,12 @@ views:
         entities:
           - sensor.wallbox_status
           - sensor.wallbox_firmware
-          - type: attribute
-            entity: sensor.wallbox_firmware
-            attribute: fehlercode
-            name: Fehlercode
+          - sensor.wallbox_fehlercode
+          - binary_sensor.wallbox_api_erreichbar
+          - sensor.wallbox_api_latenz
+          - sensor.wallbox_abfrageintervall
+          - sensor.wallbox_letzter_statusabruf
+          - binary_sensor.wallbox_x2_kontakt_aktiv
           - type: attribute
             entity: sensor.wallbox_firmware
             attribute: autorisierung_aktiv

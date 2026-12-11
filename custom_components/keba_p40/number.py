@@ -2,7 +2,7 @@ from homeassistant.components.number import (
     NumberEntity,
     NumberMode,
 )
-from homeassistant.const import UnitOfPower
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfPower
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
 )
@@ -24,6 +24,7 @@ async def async_setup_entry(
     async_add_entities([
         KebaMaxCurrentNumber(coordinator, entry),
         KebaChargingPowerNumber(coordinator, entry),
+        KebaLedBrightnessNumber(coordinator, entry),
     ])
 
 
@@ -122,3 +123,37 @@ class KebaChargingPowerNumber(CoordinatorEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float):
         await self.coordinator.set_charging_power(int(value))
+
+
+class KebaLedBrightnessNumber(CoordinatorEntity, NumberEntity):
+    _attr_name = "Wallbox LED-Helligkeit"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_led_brightness"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}}
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        # HMI is read once when the entity is loaded.
+        config = await self.coordinator._read_optional_json("/v2/configs/hmi")
+        for item in config.get("configs") or []:
+            if isinstance(item, dict) and item.get("key") == "hmi_light_intensity":
+                try:
+                    self._attr_native_value = int(item["value"])
+                except (KeyError, ValueError, TypeError):
+                    pass
+                break
+
+    async def async_set_native_value(self, value):
+        await self.coordinator.api.async_write("put", "/v2/configs/hmi", payload={
+            "configs": [{"key": "hmi_light_intensity", "value": int(value)}],
+        })
+        self._attr_native_value = int(value)
+        self.async_write_ha_state()

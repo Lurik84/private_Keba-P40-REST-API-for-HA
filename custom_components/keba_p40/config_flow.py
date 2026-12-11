@@ -3,10 +3,20 @@ import aiohttp
 
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from .const import CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, CONF_RFID_ALIASES, DOMAIN
+from .api import KebaApi
+from .const import (
+    CONF_DEFAULT_RFID, CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, CONF_PORT, CONF_RFID_ALIASES,
+    DEFAULT_PORT, DOMAIN, NETWORK_OPTIONS,
+)
+
+
+_PORT_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 def _parse_card_aliases(text):
@@ -31,44 +41,54 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
         return KebaPowerOptionsFlow()
 
     async def async_step_user(self, user_input=None):
-        errors = {}
-
-        if user_input is not None:
-            if await self._test(user_input):
-                return self.async_create_entry(
-                    title=user_input["host"],
-                    data=user_input,
-                )
-            else:
-                errors["base"] = "cannot_connect"
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema({
-                vol.Required("host"): str,
-                vol.Required("username"): str,
-                vol.Required("password"): str,
-            }),
-            errors=errors,
-        )
+        return await self._connection_step("user", user_input)
 
     async def _test(self, data):
+        api = KebaApi(async_get_clientsession(self.hass), data)
+        await api.async_get_token()
+        return True
+
+    async def async_step_reauth(self, _entry_data):
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        return await self._connection_step("reauth_confirm", user_input, self._get_reauth_entry())
+
+    async def async_step_reconfigure(self, user_input=None):
+        return await self._connection_step("reconfigure", user_input, self._get_reconfigure_entry())
+
+    async def _connection_step(self, step_id, user_input, entry=None):
+        defaults = entry.data if entry else {}
+        errors = {}
+        if user_input is not None:
+            data = {**defaults, **user_input}
+            data["host"] = data["host"].strip()
+            error = await self._validate_connection(data)
+            if error is None:
+                if entry:
+                    return self.async_update_reload_and_abort(entry, data_updates=data)
+                return self.async_create_entry(title=data["host"], data=data)
+            errors["base"] = error
+
+        schema = {
+            vol.Required("username", default=defaults.get("username", "")): str,
+            vol.Required("password"): _PASSWORD,
+        }
+        if step_id != "reauth_confirm":
+            schema = {
+                vol.Required("host", default=defaults.get("host", "")): str,
+                vol.Optional(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): _PORT_SCHEMA,
+                **schema,
+            }
+        return self.async_show_form(step_id=step_id, data_schema=vol.Schema(schema), errors=errors)
+
+    async def _validate_connection(self, data):
         try:
-            timeout = aiohttp.ClientTimeout(total=10)
-
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(
-                    f"https://{data['host']}:8443/v2/jwt/login",
-                    json={
-                        "username": data["username"],
-                        "password": data["password"],
-                    },
-                    ssl=False,
-                ) as resp:
-                    return resp.status in (200, 201)
-
-        except Exception:
-            return False
+            return None if await self._test(data) else "cannot_connect"
+        except ConfigEntryAuthFailed:
+            return "invalid_auth"
+        except (ValueError, UpdateFailed):
+            return "cannot_connect"
 
 
 class KebaPowerOptionsFlow(config_entries.OptionsFlow):
@@ -100,9 +120,19 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                     except (HomeAssistantError, aiohttp.ClientError, TimeoutError):
                         errors["base"] = "limit_update_failed"
                     else:
+                        poll_settings = {
+                            key: user_input.get(key, options.get(key, default))
+                            for key, (default, _, _) in NETWORK_OPTIONS.items()
+                        }
+                        await coordinator.set_poll_settings(poll_settings)
+                        coordinator.default_rfid = user_input.get(CONF_DEFAULT_RFID, "").strip()
                         coordinator.history.set_card_aliases(aliases)
                         return self.async_create_entry(
-                            title="", data={**options, **limits, CONF_RFID_ALIASES: aliases}
+                            title="", data={
+                                **options, **limits, **poll_settings,
+                                CONF_RFID_ALIASES: aliases,
+                                CONF_DEFAULT_RFID: coordinator.default_rfid,
+                            }
                         )
 
         return self.async_show_form(
@@ -116,6 +146,13 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_RFID_ALIASES, default=aliases_text): TextSelector(
                     TextSelectorConfig(multiline=True)
                 ),
+                vol.Optional(CONF_DEFAULT_RFID, default=values.get(CONF_DEFAULT_RFID, "")): _PASSWORD,
+                **{
+                    vol.Required(key, default=values.get(key, default)): vol.All(
+                        vol.Coerce(int), vol.Range(min=minimum, max=maximum)
+                    )
+                    for key, (default, minimum, maximum) in NETWORK_OPTIONS.items()
+                },
             }),
             errors=errors,
         )

@@ -4,6 +4,31 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.4.2 – Sparsame Abfragen, Diagnose und Bedienung
+
+Unter **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren** kannst du die Intervalle und das Zeitlimit pro REST-Anfrage einstellen. Die folgenden Werte gelten standardmäßig.
+
+| Abruf | v0.4.1 | v0.4.2 |
+| --- | --- | --- |
+| Wallbox-Status im Leerlauf | alle 30 s | alle **120 s** |
+| Wallbox-Status bei offener Sitzung, einschließlich Ladepause | alle 30 s | alle **15 s** |
+| Lastmanagement und PV-Status | jeweils alle 30 s | bei offener Sitzung jeweils etwa alle **60 s**, außerdem bei Einrichtung, Sitzungswechseln und Bedienaktionen |
+| Ladehistorie und RFID-Namen | anlassbezogen mit 6-h-Historienabruf als Gegenprobe | anlassbezogen mit 6-h-Historienabruf als Gegenprobe |
+
+Der Statusendpunkt liefert Sitzungsstatus und elektrische Messwerte zusammen. Im Leerlauf reicht dieser eine Abruf. Bei zwei Stunden offener Sitzung pro Tag ergibt das rechnerisch rund **1.380 statt 8.640 reguläre GET-Abfragen**. Bei einem Tag ohne Sitzung sind es **720** Statusabfragen. Einmalige Abrufe, Bedienaktionen, Anmeldung und Wiederholungen kommen jeweils hinzu. Der Sitzungsbeginn wird spätestens beim nächsten Statusabruf erkannt, sofern die Box erreichbar ist.
+
+Der Client erneuert das JWT bei Bedarf kurz vor Ablauf beim nächsten echten Abruf. Bei einem abgelehnten Refresh-Token fällt er auf die Passwortanmeldung zurück. Home Assistant bietet bei abgelehnten Zugangsdaten einen Neuanmeldedialog an. Der REST-Port ist unter **Neu konfigurieren** änderbar.
+
+### Diagnose und zusätzliche Bedienung
+
+- **Laden** zeigt jetzt **Ladesitzung aktiv**, **Wallbox lädt** und die Energie seit Sitzungsbeginn, sofern die KEBA den Startzählerstand meldet. Sitzungsdauer und Kartenname gibt es als eigene Entitäten. Diagnosewerte wie API-Erreichbarkeit, letzter erfolgreicher Statusabruf, Antwortzeit, aktuelles Abfrageintervall, Fehlercode und X2 stammen aus den vorhandenen Abfragen.
+- Auf der HA-Geräteseite findest du den Schalter **KEBA-internes PV-Laden**, den **30-Minuten-Boost**, **Stecker entriegeln**, **Kabel dauerhaft verriegeln** und die **LED-Helligkeit**. HA-Strom- und Phasenbefehle setzen voraus, dass die interne KEBA-PV-Regelung ausgeschaltet ist. Die LED-Einstellung wird beim Laden der Entität einmal gelesen.
+- Unter **Konfigurieren** kannst du eine bekannte Standard-RFID für den expliziten Teststart hinterlegen. Eine im Dashboard ausgewählte Karte hat Vorrang. Die HA-Aktionen erlauben zusätzlich einen manuellen RFID-Teststart mit eingegebener ID, Pause, Stopp, Fortsetzen, PV-Boost und Entriegeln. Der direkte RFID-Code bleibt auf Admin-Aktionen und die Konfiguration beschränkt.
+
+### Phasenwechsel
+
+Nach einer nötigen Stromabsenkung wartet die Integration wie bisher **10 Sekunden**. Nach dem Phasenbefehl zieht sie die Zielstrom-Einstellung nur dann vor, wenn zwei neue reguläre Messungen nacheinander die gewünschte Phasenzahl anhand von `phaseUsed` und tatsächlich stromführenden Phasen bestätigen. Das setzt voraus, dass die bisherige Phasenzahl unter Last ebenfalls messbar war. Bei Ladepause, Leerlauf, fehlenden oder widersprüchlichen Messungen setzt die Integration nach spätestens **30 Sekunden ab erfolgreichem Phasenbefehl** wie gewohnt den Zielstrom. Für die Abkürzung gibt es keine zusätzlichen Abfragen.
+
 ## Version 0.4.1 – Ladepause fortsetzen, RFID-Namen und Monatsübersicht
 
 - **REST und Messwerte.** Der normale Statusabruf bleibt bei **30 Sekunden**. Leseabfragen haben ein Zeitlimit und können nach einer HTTP-401-Antwort einmal mit einem neuen Token wiederholt werden. Ein Fehler beim Abruf des Lastmanagements, des PV-Status oder der Historie lässt die übrigen Statusdaten verfügbar. Bei einem fehlenden Zählerstand zeigt Home Assistant einen unbekannten Wert an. Eine als `SUSPENDED` gemeldete Wallbox zeigt bei fehlender Leistungsangabe weiterhin **0 kW**.

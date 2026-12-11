@@ -16,6 +16,10 @@ from .const import DOMAIN
 
 _TEMPLATE = Path(__file__).with_name("dashboard.yaml")
 _ENTITY_IDS = {
+    "binary_sensor.ladesitzung_aktiv": "session_active",
+    "binary_sensor.wallbox_ladt": "charging",
+    "binary_sensor.wallbox_api_erreichbar": "connectivity",
+    "binary_sensor.wallbox_x2_kontakt_aktiv": "x2_active",
     "sensor.wallbox_ladesteuerung": "charging_control",
     "number.wallbox_ladeleistungsgrenze": "charging_power_limit",
     "number.wallbox_maximalstrom": "max_current",
@@ -35,6 +39,13 @@ _ENTITY_IDS = {
     "sensor.wallbox_strom_l3": "current_l3",
     "sensor.wallbox_status": "state",
     "sensor.wallbox_firmware": "firmware",
+    "sensor.wallbox_fehlercode": "error_code",
+    "sensor.wallbox_api_latenz": "api_latency",
+    "sensor.wallbox_abfrageintervall": "polling_interval",
+    "sensor.wallbox_letzter_statusabruf": "last_status_at",
+    "sensor.wallbox_energie_der_laufenden_sitzung": "live_session_energy",
+    "sensor.wallbox_dauer_der_laufenden_sitzung": "live_session_duration",
+    "sensor.wallbox_karte_der_laufenden_sitzung": "live_session_card",
     "sensor.wallbox_temperatur": "temp",
     "sensor.wallbox_leistungsfaktor": "totalPowerFactor",
     "sensor.wallbox_spannung_l1": "voltage_l1",

@@ -2,14 +2,23 @@
   "options": {
     "step": {
       "init": {
-        "title": "Charging limits and RFID card names",
+        "title": "Charging limits, polling and RFID card names",
         "data": {
           "enable_22_kw": "Enable three-phase 22 kW",
           "enable_20_a_single_phase": "Enable single-phase 20 A",
-          "rfid_aliases": "Local RFID card names"
+          "rfid_aliases": "Local RFID card names",
+          "idle_interval": "Idle status interval (seconds)",
+          "active_interval": "Open-session status interval (seconds)",
+          "detail_interval": "Open-session load management and PV interval (seconds)",
+          "rest_timeout": "REST request timeout (seconds)",
+          "default_rfid": "Default RFID for test start"
         },
         "data_description": {
-          "rfid_aliases": "Enter one card per line, for example A1B2C3D4 = Company car."
+          "rfid_aliases": "Enter one card per line, for example A1B2C3D4 = Company car.",
+          "idle_interval": "Controls how soon a new session is detected. Default 120 seconds.",
+          "active_interval": "Updates power and session status. Default 15 seconds.",
+          "detail_interval": "Reads details on the next eligible status poll. Default 60 seconds.",
+          "default_rfid": "An optional known card ID. Test starts remain manual."
         }
       }
     },
@@ -17,6 +26,45 @@
       "integration_not_loaded": "The integration is not loaded.",
       "limit_update_failed": "The charging limit could not be applied.",
       "invalid_rfid_aliases": "Enter a unique RFID code and a display name on each line in the format CODE = Name."
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect KEBA P40",
+        "data": {
+          "host": "IP address or host name",
+          "port": "REST port",
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update credentials",
+        "data": {
+          "host": "IP address or host name",
+          "port": "REST port",
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Edit REST connection",
+        "data": {
+          "host": "IP address or host name",
+          "port": "REST port",
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The KEBA REST API could not be reached.",
+      "invalid_auth": "The credentials were rejected."
+    },
+    "abort": {
+      "reauth_successful": "Credentials updated.",
+      "reconfigure_successful": "Connection updated."
     }
   }
 }

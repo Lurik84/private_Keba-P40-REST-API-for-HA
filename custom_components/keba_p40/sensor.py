@@ -3,11 +3,14 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfElectricPotential
+from homeassistant.const import (
+    EntityCategory, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfTime,
+)
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .session_metrics import measurement
+from .session_metrics import measurement, phase_currents
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -21,8 +24,27 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaActivePhasesSensor(coordinator, entry),
         KebaOfferedCurrentSensor(coordinator, entry),
         KebaDiagnosticsSensor(coordinator, entry),
+        KebaDiagnosticValue(
+            coordinator, entry, "error_code", "Wallbox Fehlercode",
+            lambda coordinator: coordinator.wallbox.get("errorCode"),
+        ),
+        KebaDiagnosticValue(
+            coordinator, entry, "api_latency", "Wallbox API-Latenz",
+            lambda coordinator: coordinator.status_latency_ms, unit=UnitOfTime.MILLISECONDS,
+        ),
+        KebaDiagnosticValue(
+            coordinator, entry, "polling_interval", "Wallbox Abfrageintervall",
+            lambda coordinator: coordinator.update_interval.total_seconds(), unit=UnitOfTime.SECONDS,
+        ),
+        KebaDiagnosticValue(
+            coordinator, entry, "last_status_at", "Wallbox Letzter Statusabruf",
+            lambda coordinator: coordinator.last_status_at, device_class=SensorDeviceClass.TIMESTAMP,
+        ),
         KebaHistorySensor(coordinator.history, entry),
         KebaSessionMetricsSensor(coordinator, entry),
+        KebaLiveSessionEnergy(coordinator, entry),
+        KebaLiveSessionDuration(coordinator, entry),
+        KebaLiveSessionCard(coordinator, entry),
         KebaPVState(coordinator, entry),
         KebaLeistungsfaktSensor(coordinator, entry),
         KebaPowerSensor(coordinator, entry),
@@ -128,13 +150,7 @@ class KebaActivePhasesSensor(BaseSensor):
 
     @property
     def native_value(self):
-        lines = self.meter.get("lines") or []
-        measured = {
-            line["socketPhase"]: line["current"]
-            for line in lines
-            if isinstance(line, dict) and line.get("socketPhase") in ("L1", "L2", "L3")
-            and isinstance(line.get("current"), (int, float))
-        }
+        measured = phase_currents(self.wb)
         return sum(current > 500 for current in measured.values()) if measured else None
 
 
@@ -175,6 +191,80 @@ class KebaDiagnosticsSensor(BaseSensor):
             "autorisierung_aktiv": self.wb.get("authorizationEnabled"),
             "sitzung_aktiv": self.wb.get("sessionActive"),
         }
+
+
+class KebaDiagnosticValue(BaseSensor):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, entry, unique_id, name, value, *, unit=None, device_class=None):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_{unique_id}"
+        self._attr_name = name
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_class = device_class
+        self._value = value
+
+    @property
+    def native_value(self):
+        return self._value(self.coordinator)
+
+
+class BaseLiveSessionSensor(BaseSensor):
+    @property
+    def details(self):
+        if self.wb.get("sessionActive") is True and self.coordinator.history.last_update_success:
+            return self.coordinator.history.live_details or {}
+        return {}
+
+
+class KebaLiveSessionEnergy(BaseLiveSessionSensor):
+    _attr_name = "Wallbox Energie der laufenden Sitzung"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_live_session_energy"
+
+    @property
+    def native_value(self):
+        details = self.details
+        start = details.get("starting_meter_mwh")
+        current = measurement(self.meter.get("meterValue"))
+        if start is not None and current is not None and current >= start:
+            return round((current - start) / 1_000_000, 3)
+        return details.get("energy_kwh")
+
+
+class KebaLiveSessionDuration(BaseLiveSessionSensor):
+    _attr_name = "Wallbox Dauer der laufenden Sitzung"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_live_session_duration"
+
+    @property
+    def native_value(self):
+        start = self.details.get("start")
+        if start:
+            elapsed = dt_util.utcnow() - dt_util.parse_datetime(start)
+            return round(max(0, elapsed.total_seconds()) / 60, 1)
+        return self.details.get("duration_min")
+
+
+class KebaLiveSessionCard(BaseLiveSessionSensor):
+    _attr_name = "Wallbox Karte der laufenden Sitzung"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_live_session_card"
+
+    @property
+    def native_value(self):
+        return self.details.get("card")
 
 
 class KebaSerialNumSensor(BaseSensor):

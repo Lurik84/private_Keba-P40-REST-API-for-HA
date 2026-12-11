@@ -7,17 +7,24 @@ from datetime import timedelta
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .api import KebaApi
 from .const import (
     CHARGING_MODE_BUDGETS,
     CHARGING_MODE_DIRECT,
     CONF_CHARGING_MODE,
+    CONF_ACTIVE_INTERVAL,
+    CONF_IDLE_INTERVAL,
+    CONF_DETAIL_INTERVAL,
+    CONF_DEFAULT_RFID,
+    CONF_REST_TIMEOUT,
     CONF_ENABLE_20_A_SINGLE_PHASE,
     CONF_ENABLE_22_KW,
     CURRENT_STEP_MA,
@@ -29,19 +36,19 @@ from .const import (
     MAX_THREE_PHASE_CURRENT_MA,
     MIN_CURRENT_MA,
     NOMINAL_VOLTAGE,
+    NETWORK_OPTIONS,
     PHASE_COUNTS,
 )
 from .dashboard import async_register_dashboard, async_register_dashboard_assets
 from .history import KebaHistoryCoordinator
-from .session_metrics import KebaSessionMetrics
-from .rfid import async_register_rfid_actions
+from .session_metrics import KebaSessionMetrics, phase_currents
+from .rfid import async_register_actions
 from .migrations import async_run_migrations
 
 PHASE_SWITCH_TIMEOUT = 30
-REST_TIMEOUT = 10
 CURRENT_SETTLE_SECONDS = 10
 PHASE_SWITCH_SETTLE_SECONDS = 30
-PLATFORMS = ["sensor", "binary_sensor", "select", "number", "button"]
+PLATFORMS = ["sensor", "binary_sensor", "select", "number", "button", "switch"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,7 +89,7 @@ def charging_target(
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
-    async_register_rfid_actions(hass)
+    async_register_actions(hass)
     await async_register_dashboard_assets(hass)
     return True
 
@@ -129,17 +136,19 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry):
         self.entry = entry
-        self.host = entry.data["host"]
-        self.username = entry.data["username"]
-        self.password = entry.data["password"]
-
-        self.session = async_get_clientsession(hass)
-
-        self.token = None
-        self.expiry = 0
-        self._token_lock = asyncio.Lock()
+        self.poll_settings = {
+            key: entry.options.get(key, default)
+            for key, (default, _, _) in NETWORK_OPTIONS.items()
+        }
+        self.api = KebaApi(async_get_clientsession(hass), entry.data, self.poll_settings[CONF_REST_TIMEOUT])
+        self._details_requested = True
+        self._last_details_read = 0
+        self._polling_active = False
+        self.last_status_at = None
+        self.status_latency_ms = None
         self._charging_lock = asyncio.Lock()
         self._paused_charge: PausedCharge | None = None
+        self.default_rfid = entry.options.get(CONF_DEFAULT_RFID)
         self._was_ready_for_session = False
         self.charging_power_budget = None
         self.requested_phases = None
@@ -160,96 +169,73 @@ class KebaCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name="keba_p40",
-            update_interval=timedelta(seconds=30),
+            config_entry=entry,
+            update_interval=timedelta(seconds=self.poll_settings[CONF_IDLE_INTERVAL]),
         )
 
-    async def _get_token(self, rejected_token=None):
-        async with self._token_lock:
-            if self.token and self.token != rejected_token and time.monotonic() < self.expiry:
-                return self.token
-            return await self._login()
+    async def async_refresh(self):
+        """Refresh status and details for a manual action or an explicit update."""
+        self._details_requested = True
+        await super().async_refresh()
 
-    async def _login(self):
-        url = f"https://{self.host}:8443/v2/jwt/login"
-        try:
-            async with asyncio.timeout(REST_TIMEOUT):
-                async with self.session.post(
-                    url,
-                    json={"username": self.username, "password": self.password},
-                    ssl=False,
-                ) as response:
-                    if response.status not in (200, 201):
-                        raise UpdateFailed(f"KEBA-Anmeldung fehlgeschlagen (HTTP {response.status})")
-                    data = await response.json()
-        except (ClientError, TimeoutError, ValueError) as err:
-            raise UpdateFailed("KEBA-Anmeldung fehlgeschlagen") from err
-
-        token = data.get("accessToken") if isinstance(data, dict) else None
-        if not isinstance(token, str) or not token:
-            raise UpdateFailed("KEBA-Anmeldung lieferte kein Zugriffstoken")
-        try:
-            lifetime = max(0, int(data.get("expiresIn", 900)))
-        except (TypeError, ValueError, OverflowError):
-            lifetime = 900
-        self.token = token
-        self.expiry = time.monotonic() + lifetime
-        return token
-
-    async def async_read_json(self, path, *, params=None, timeout=REST_TIMEOUT):
-        """Bound reads and retry only a confirmed authentication rejection."""
-        token = await self._get_token()
-        for retry in (False, True):
-            try:
-                async with asyncio.timeout(timeout):
-                    async with self.session.get(
-                        f"https://{self.host}:8443{path}",
-                        headers={"Authorization": f"Bearer {token}"},
-                        params=params,
-                        ssl=False,
-                    ) as response:
-                        if response.status == 200:
-                            data = await response.json()
-                            if not isinstance(data, dict):
-                                raise UpdateFailed(f"KEBA {path}: Unerwartetes Antwortformat")
-                            return data
-                        if response.status != 401 or retry:
-                            raise UpdateFailed(f"KEBA {path}: HTTP {response.status}")
-            except (ClientError, TimeoutError, ValueError) as err:
-                raise UpdateFailed(f"KEBA {path}: Abfrage fehlgeschlagen") from err
-            token = await self._get_token(rejected_token=token)
+    async def set_poll_settings(self, settings):
+        if settings != self.poll_settings:
+            self.poll_settings = settings
+            self.api.timeout = settings[CONF_REST_TIMEOUT]
+            await self.async_refresh()
 
     async def _read_optional_json(self, path):
         try:
-            return await self.async_read_json(path)
-        except UpdateFailed as err:
+            return await self.api.async_read_json(path)
+        except (UpdateFailed, ConfigEntryAuthFailed) as err:
             _LOGGER.debug("Optionale KEBA-Abfrage fehlgeschlagen: %s", err)
             return {}
 
     async def _async_update_data(self):
-        data = await self.async_read_json("/v2/wallboxes")
+        started = time.monotonic()
+        data = await self.api.async_read_json("/v2/wallboxes")
         wallboxes = data.get("wallboxes")
         if not isinstance(wallboxes, list):
             raise UpdateFailed("KEBA lieferte keine gültige Wallbox-Liste")
         wallboxes = [wallbox for wallbox in wallboxes if isinstance(wallbox, dict)]
+        self.status_latency_ms = round((time.monotonic() - started) * 1_000)
 
-        configs_data = await self._read_optional_json("/v2/configs/lmgmt")
-        pv_data = await self._read_optional_json("/v2/configs/lmgmt/pvstatus")
-        configs = configs_data.get("configs")
-        configs = (
-            [item for item in configs if isinstance(item, dict)] if isinstance(configs, list) else []
+        wallbox = wallboxes[0] if wallboxes else {}
+        session_active = wallbox.get("sessionActive")
+        active = session_active is True or (
+            session_active is None and wallbox.get("state") in ("CHARGING", "SUSPENDED")
         )
+        interval_key = CONF_ACTIVE_INTERVAL if active else CONF_IDLE_INTERVAL
+        self.update_interval = timedelta(seconds=self.poll_settings[interval_key])
 
-        if wallboxes:
-            wallbox = wallboxes[0]
-            if wallbox.get("sessionActive") is False:
+        previous = self.data or {}
+        configs = previous.get("configs", [])
+        pv_data = previous.get("pvstatus", {})
+        details_due = active and time.monotonic() >= (
+            self._last_details_read + self.poll_settings[CONF_DETAIL_INTERVAL]
+        )
+        if wallbox and (self._details_requested or active != self._polling_active or details_due):
+            self._details_requested = False
+            self._last_details_read = time.monotonic()
+            configs_data = await self._read_optional_json("/v2/configs/lmgmt")
+            pv_data = await self._read_optional_json("/v2/configs/lmgmt/pvstatus")
+            configs = configs_data.get("configs")
+            configs = (
+                [item for item in configs if isinstance(item, dict)] if isinstance(configs, list) else []
+            )
+        self._polling_active = active
+
+        if wallbox:
+            if session_active is False:
                 self._paused_charge = None
             self.metrics.observe(wallbox, configs, self.requested_phases)
+        self.last_status_at = dt_util.utcnow()
         return {"wallboxes": wallboxes, "configs": configs, "pvstatus": pv_data}
 
     def match_session_metrics(self):
         if self.history.last_update_success and self.history.data:
-            if self.metrics.match_completed(self.history.data["sessions"]):
-                self.async_update_listeners()
+            self.metrics.match_completed(self.history.data["sessions"])
+        self.async_update_listeners()
 
 
     @property
@@ -270,6 +256,21 @@ class KebaCoordinator(DataUpdateCoordinator):
                 except (TypeError, ValueError):
                     return None
         return None
+
+    @property
+    def native_pv_enabled(self):
+        for config in (self.data or {}).get("configs") or []:
+            if config.get("key") == "pv_enable":
+                value = config.get("value")
+                if isinstance(value, bool):
+                    return value
+                if str(value).lower() in ("true", "1", "false", "0"):
+                    return str(value).lower() in ("true", "1")
+        return None
+
+    def _require_ha_control(self):
+        if self.native_pv_enabled is True:
+            raise HomeAssistantError("Deaktiviere das interne KEBA-PV-Laden für die HA-Ladesteuerung")
 
     @property
     def selected_phases(self):
@@ -314,7 +315,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         three = MAX_THREE_PHASE_CURRENT_MA if enable_22_kw else MAX_CURRENT_MA
 
         async with self._charging_lock:
-            if single < self.single_phase_max or three < self.three_phase_max:
+            if not self.native_pv_enabled and (single < self.single_phase_max or three < self.three_phase_max):
                 await self.async_refresh()
                 current = self.max_current
                 if not self.last_update_success or current is None:
@@ -347,7 +348,8 @@ class KebaCoordinator(DataUpdateCoordinator):
     @property
     def _ready_for_session(self):
         return (
-            self.wallbox.get("sessionActive") is not True
+            not self.native_pv_enabled
+            and self.wallbox.get("sessionActive") is not True
             and self.wallbox.get("state") in ("IDLE", "READY_FOR_CHARGING")
         )
 
@@ -416,6 +418,7 @@ class KebaCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
         if idle_only and not self._ready_for_session:
             return
+        self._require_ha_control()
 
         current = self.max_current
         # Der letzte erfolgreiche Phasenbefehl zählt für die nächste
@@ -442,12 +445,20 @@ class KebaCoordinator(DataUpdateCoordinator):
                 self._set_charging_progress(
                     "Schaltet auf 1 Phase um" if phases == 1 else "Schaltet auf 3 Phasen um"
                 )
+                previous_currents = phase_currents(self.wallbox)
+                can_confirm = (
+                    current > 0
+                    and current_phases in (1, 3)
+                    and len(previous_currents) == 3
+                    and sum(value > 500 for value in previous_currents.values()) == current_phases
+                )
                 await self._request_phases(serial, phases)
                 self.requested_phases = phases
                 self.async_update_listeners()
-                # Die P40 pausiert kurz. phaseUsed kann der Umschaltung
-                # hinterherlaufen und dient hier nur als Statusanzeige.
-                await asyncio.sleep(PHASE_SWITCH_SETTLE_SECONDS)
+                if can_confirm:
+                    await self._wait_for_measured_phases(phases)
+                else:
+                    await asyncio.sleep(PHASE_SWITCH_SETTLE_SECONDS)
 
             # Nach der Umschaltzeit das Zielstromlimit setzen.
             if current != target_current:
@@ -483,6 +494,7 @@ class KebaCoordinator(DataUpdateCoordinator):
             current = self.max_current
             if not self.last_update_success or not serial or current is None:
                 raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
+            self._require_ha_control()
 
             self.charging_power_budget = None
             try:
@@ -502,31 +514,50 @@ class KebaCoordinator(DataUpdateCoordinator):
                 await self.async_refresh()
 
     async def _request_phases(self, serial: str, phases: int):
-        token = await self._get_token()
-        url = (
-            f"https://{self.host}:8443/v2/wallboxes/{serial}"
-            f"/phase-toggle?numberOfPhases={phases}"
+        await self.api.async_write(
+            "post", f"/v2/wallboxes/{serial}/phase-toggle?numberOfPhases={phases}",
+            timeout=PHASE_SWITCH_TIMEOUT, check=False,
         )
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-        }
+
+    async def _wait_for_measured_phases(self, phases):
+        """Use fresh electrical measurements as an optional shortcut."""
+        last_sample = self.last_status_at
+        matching = 0
+        confirmed = asyncio.Event()
+
+        @callback
+        def observe():
+            nonlocal last_sample, matching
+            if not self.last_update_success:
+                matching = 0
+                return
+            if self.last_status_at == last_sample:
+                return
+            last_sample = self.last_status_at
+            currents = phase_currents(self.wallbox)
+            matches = (
+                self.wallbox.get("sessionActive") is True
+                and self.reported_phases == phases
+                and len(currents) == 3
+                and sum(value > 500 for value in currents.values()) == phases
+            )
+            matching = matching + 1 if matches else 0
+            if matching >= 2:
+                confirmed.set()
+
+        remove_listener = self.async_add_listener(observe)
         try:
-            async with asyncio.timeout(PHASE_SWITCH_TIMEOUT):
-                async with self.session.post(url, headers=headers, ssl=False) as response:
-                    if response.status not in (200, 204):
-                        detail = await response.text()
-                        raise HomeAssistantError(
-                            f"Phasenumschaltung fehlgeschlagen: {response.status} {detail}"
-                        )
-        except TimeoutError as err:
-            raise HomeAssistantError(
-                f"Keine REST-Antwort auf den Wechsel zu {phases} Phase(n)"
-            ) from err
+            async with asyncio.timeout(PHASE_SWITCH_SETTLE_SECONDS):
+                await confirmed.wait()
+        except TimeoutError:
+            pass
+        finally:
+            remove_listener()
 
     async def set_max_current(self, current: int):
         """Bediene das Stromlimit über den manuellen Regler oder Pause-Button."""
         async with self._charging_lock:
+            self._require_ha_control()
             if self.charging_mode == CHARGING_MODE_DIRECT and current != 0:
                 if current != MAX_CURRENT_MA:
                     raise HomeAssistantError("Im Direktladen beträgt das Limit 16.000 mA")
@@ -573,6 +604,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         target = self._paused_charge
         return (
             target is not None
+            and not self.native_pv_enabled
             and self.last_update_success
             and self.charging_progress is None
             and self.wallbox.get("sessionActive") is True
@@ -586,7 +618,7 @@ class KebaCoordinator(DataUpdateCoordinator):
             )
         )
 
-    async def resume_charging(self):
+    async def resume_charging(self, current_ma=None):
         """Restore the saved limit after verifying the same open session."""
         async with self._charging_lock:
             await self.async_refresh()
@@ -604,10 +636,18 @@ class KebaCoordinator(DataUpdateCoordinator):
             if self._paused_charge is not target or not self.resume_available:
                 raise HomeAssistantError("Die Ladesitzung kann nicht mehr fortgesetzt werden")
 
+            current = target.current if current_ma is None else current_ma
+            if not MIN_CURRENT_MA <= current <= self.current_limit or (
+                self.charging_mode == CHARGING_MODE_DIRECT and current != MAX_CURRENT_MA
+            ):
+                raise HomeAssistantError("Stromlimit liegt außerhalb des gültigen Bereichs")
             self._set_charging_progress("Laden wird fortgesetzt")
             try:
-                await self._write_max_current(target.current)
-                self.charging_power_budget = target.watts
+                await self._write_max_current(current)
+                self.charging_power_budget = (
+                    target.watts if current == target.current
+                    else target.phases * NOMINAL_VOLTAGE * current // 1_000
+                )
             finally:
                 try:
                     await self.async_refresh()
@@ -615,30 +655,14 @@ class KebaCoordinator(DataUpdateCoordinator):
                     self._set_charging_progress(None)
 
     async def _write_max_current(self, current: int):
-        token = await self._get_token()
         pause_target = None
         if current == 0 and (self._paused_charge is None or self.charging_power_budget != 0):
             pause_target = self._pause_target()
-        try:
-            async with asyncio.timeout(REST_TIMEOUT):
-                async with self.session.put(
-                    f"https://{self.host}:8443/v2/configs/lmgmt",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json={"configs": [{"key": "max_available_current", "value": str(current)}]},
-                    ssl=False,
-                ) as response:
-                    if response.status not in (200, 204):
-                        raise HomeAssistantError(
-                            f"Stromlimit setzen fehlgeschlagen (HTTP {response.status})"
-                        )
-                    if response.status == 200:
-                        result = await response.json(content_type=None)
-                        status = result.get("acceptStatus") if isinstance(result, dict) else None
-                        if status and status != "ACCEPTED":
-                            raise HomeAssistantError(f"Wallbox hat das Stromlimit abgelehnt ({status})")
-        except (ClientError, TimeoutError, ValueError) as err:
-            raise HomeAssistantError("Keine verwertbare Antwort für das Stromlimit") from err
-
+        await self.api.async_write(
+            "put", "/v2/configs/lmgmt", payload={"configs": [
+                {"key": "max_available_current", "value": str(current)},
+            ]},
+        )
         if current:
             self._paused_charge = None
         elif pause_target is not None and self.wallbox.get("sessionActive") is True:
@@ -646,56 +670,67 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     async def start_charging_with_selected_card(self):
         async with self._charging_lock:
-            token_id = self.history.selected_card
+            token_id = self.rfid_test_code
             if token_id is None or token_id not in self.history.cards:
                 raise HomeAssistantError("Bitte zuerst eine verfügbare RFID-Testkarte auswählen")
-            await self.start_charging(token_id=token_id)
+            await self._start_charging(token_id)
 
-    async def start_charging(self, *, token_id=None):
-        token = await self._get_token()
+    @property
+    def rfid_test_code(self):
+        return self.history.selected_card or self.default_rfid or None
+
+    def _wallbox_path(self, command):
         serial = self.wallbox.get("serialNumber")
         if not serial:
-            raise UpdateFailed("Keine Wallbox gefunden")
+            raise HomeAssistantError("Keine Wallbox gefunden")
+        return f"/v2/wallboxes/{serial}/{command}"
 
-        url = f"https://{self.host}:8443/v2/wallboxes/{serial}/start-charging"
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-        }
-        try:
-            async with self.session.post(
-                url, headers=headers, ssl=False,
-                params={"id": token_id} if token_id is not None else None,
-                timeout=20,
-            ) as resp:
-                if resp.status not in (200, 204):
-                    if token_id is not None:
-                        # Fehlertext und URL können den Kartencode enthalten.
-                        raise HomeAssistantError(f"RFID-Teststart fehlgeschlagen (HTTP {resp.status})")
-                    text = await resp.text()
-                    raise UpdateFailed(f"Start charging fehlgeschlagen: {resp.status} {text}")
-        except (ClientError, TimeoutError):
-            if token_id is not None:
-                raise HomeAssistantError("Keine verwertbare Antwort auf den RFID-Teststart") from None
-            raise
+    async def start_charging(self, *, token_id=None):
+        async with self._charging_lock:
+            await self._start_charging(token_id)
 
-        await self.async_request_refresh()
+    async def _start_charging(self, token_id):
+        await self.api.async_write(
+            "post", self._wallbox_path("start-charging"),
+            params={"id": token_id} if token_id is not None else None, timeout=20,
+        )
+        await self.async_refresh()
 
     async def stop_charging(self):
         async with self._charging_lock:
-            token = await self._get_token()
-            serial = self.wallbox.get("serialNumber")
-            if not serial:
-                raise HomeAssistantError("Keine Wallbox gefunden")
-
-            async with self.session.post(
-                f"https://{self.host}:8443/v2/wallboxes/{serial}/stop-charging",
-                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-                ssl=False,
-                timeout=REST_TIMEOUT,
-            ) as response:
-                if response.status not in (200, 204):
-                    raise HomeAssistantError(f"Ladestopp fehlgeschlagen (HTTP {response.status})")
-
+            await self.api.async_write("post", self._wallbox_path("stop-charging"))
             self._paused_charge = None
-            await self.async_request_refresh()
+            await self.async_refresh()
+
+    async def set_native_pv(self, enabled):
+        async with self._charging_lock:
+            await self.api.async_write("put", "/v2/configs/lmgmt", payload={
+                "configs": [{"key": "pv_enable", "value": enabled}],
+            })
+            self._paused_charge = None
+            self.charging_power_budget = None
+            self.requested_phases = None
+            await self.async_refresh()
+
+    async def boost_native_pv(self, duration=1800):
+        async with self._charging_lock:
+            if duration and self.native_pv_enabled is not True:
+                raise HomeAssistantError("Aktiviere zuerst das interne KEBA-PV-Laden")
+            await self.api.async_write(
+                "post" if duration else "delete", "/v2/configs/lmgmt/boost",
+                payload={"duration": duration} if duration else None,
+            )
+            await self.async_refresh()
+
+    async def unlock_connector(self):
+        async with self._charging_lock:
+            await self.api.async_write("post", self._wallbox_path("unlock"))
+            await self.async_refresh()
+
+    async def set_connector_lock(self, locked):
+        async with self._charging_lock:
+            await self.api.async_write(
+                "post" if locked else "delete", self._wallbox_path("permanently-lock"),
+                payload={} if locked else None,
+            )
+            await self.async_refresh()

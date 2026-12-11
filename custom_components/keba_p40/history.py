@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -102,6 +103,7 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
         self.selected_card = None
         self._next_rfid_poll = 0
         self._session_active = None
+        self.live_details = None
         self._cancel_refresh = None
 
     @callback
@@ -138,6 +140,7 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
         if not schedule or previous is active:
             return
 
+        self.live_details = None
         # Give the wallbox time to finalize its meter values on session end.
         self._cancel_pending_refresh()
         if active:
@@ -157,7 +160,10 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             )
 
     async def _read_list(self, path, key, *, params=None):
-        body = await self.wallbox_coordinator.async_read_json(path, params=params, timeout=5)
+        try:
+            body = await self.wallbox_coordinator.api.async_read_json(path, params=params)
+        except ConfigEntryAuthFailed as err:
+            raise UpdateFailed("KEBA-Anmeldung für die Ladehistorie fehlgeschlagen") from err
 
         items = body.get(key)
         if not isinstance(items, list):
@@ -179,7 +185,10 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
     def set_card_aliases(self, aliases):
         self._card_aliases = aliases
         if self.last_update_success and self._sessions is not None:
-            self.async_set_updated_data(self._summarize_sessions())
+            data = self._summarize_sessions()
+            if self.live_details:
+                self.live_details = data["active_session"]
+            self.async_set_updated_data(data)
         else:
             self.async_update_listeners()
 
@@ -268,7 +277,9 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
             str(token).strip() for session in self._sessions
             if (token := session.get("tokenId")) and str(token).strip()
         }
-        return self._summarize_sessions()
+        data = self._summarize_sessions()
+        self.live_details = data["active_session"]
+        return data
 
     def _summarize_sessions(self):
         card_names = {token: card.get("name") for token, card in self.cards.items()}
@@ -297,6 +308,7 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
                         missing_energy = True
             elif active is None and wallbox.get("sessionActive") is not False:
                 active = _session_row(session, card_names)
+                active["starting_meter_mwh"] = _number(session.get("startingMeterValue"))
 
         oldest_start = _number(self._sessions[-1].get("startDate")) if self._sessions else None
         return {

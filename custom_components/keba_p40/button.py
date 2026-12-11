@@ -1,4 +1,5 @@
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -13,6 +14,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         KebaStopChargingButton(coordinator, entry),
         KebaPauseChargingButton(coordinator, entry),
         KebaResumeChargingButton(coordinator, entry),
+        KebaUnlockConnectorButton(coordinator, entry),
+        KebaNativePvBoostButton(coordinator, entry),
     ])
 
 
@@ -115,7 +118,36 @@ class KebaRfidStartButton(BaseKebaButton):
     @property
     def available(self):
         history = self.coordinator.history
-        return super().available and bool(self.serial) and history.selected_card in history.cards
+        return super().available and bool(self.serial) and self.coordinator.rfid_test_code in history.cards
 
     async def async_press(self):
         await self.coordinator.start_charging_with_selected_card()
+
+
+class KebaUnlockConnectorButton(BaseKebaButton):
+    _attr_name = "Stecker entriegeln"
+    _attr_icon = "mdi:ev-plug-type2"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_unlock_connector"
+
+    async def async_press(self):
+        await self.coordinator.unlock_connector()
+
+
+class KebaNativePvBoostButton(BaseKebaButton):
+    _attr_name = "KEBA-PV-Boost für 30 Minuten"
+    _attr_icon = "mdi:flash"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_pv_boost"
+
+    @property
+    def available(self):
+        return super().available and self.coordinator.native_pv_enabled is True
+
+    async def async_press(self):
+        await self.coordinator.boost_native_pv()

@@ -2,9 +2,64 @@ list_rfid_cards:
   name: RFID-Karten und Codes anzeigen
   description: Liest die KEBA-Kartenliste aus und zeigt vollständige Codes in der Aktionsantwort.
   fields:
-    device_id:
+    device_id: &device_id
       name: KEBA-Wallbox
       description: Bei mehreren eingerichteten KEBA-Wallboxen auswählen.
       selector:
         device:
           integration: keba_p40
+start_charging:
+  name: Laden starten (RFID-Test)
+  description: Sendet einen lokalen Startbefehl. Die Freigabe hängt von der Wallbox und dem Backend ab.
+  fields:
+    device_id: *device_id
+    rfid_tag:
+      name: RFID-Code
+      description: Optionaler RFID-Code für diesen Teststart.
+      selector:
+        text:
+          type: password
+stop_charging:
+  name: Laden stoppen
+  description: Beendet die Ladesitzung.
+  fields:
+    device_id: *device_id
+pause_charging:
+  name: Laden pausieren
+  description: Setzt das Stromlimit der Wallbox auf 0 mA.
+  fields:
+    device_id: *device_id
+resume_charging:
+  name: Laden fortsetzen
+  description: Stellt den Strom für die ursprüngliche offene Sitzung wieder her.
+  fields:
+    device_id: *device_id
+    current_ma:
+      name: Stromlimit
+      description: Optionales abweichendes Stromlimit je Phase.
+      selector:
+        number:
+          min: 6000
+          max: 32000
+          step: 500
+          unit_of_measurement: mA
+          mode: box
+pv_boost:
+  name: KEBA-internen PV-Boost einstellen
+  description: Startet einen Boost für das interne PV-Laden. Der Wert 0 beendet den Boost.
+  fields:
+    device_id: *device_id
+    duration:
+      name: Dauer
+      default: 1800
+      selector:
+        number:
+          min: 0
+          max: 43200
+          unit_of_measurement: s
+          mode: box
+unlock_connector:
+  name: Stecker entriegeln
+  description: Entriegelt den Ladestecker an der Wallbox.
+  fields:
+    device_id: *device_id

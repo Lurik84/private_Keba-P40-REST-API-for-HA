@@ -2,14 +2,23 @@
   "options": {
     "step": {
       "init": {
-        "title": "Ladegrenzen und RFID-Kartennamen",
+        "title": "Ladegrenzen, Abfragen und RFID-Kartennamen",
         "data": {
           "enable_22_kw": "22 kW dreiphasig aktivieren",
           "enable_20_a_single_phase": "20 A einphasig aktivieren",
-          "rfid_aliases": "Lokale RFID-Kartennamen"
+          "rfid_aliases": "Lokale RFID-Kartennamen",
+          "idle_interval": "Status im Leerlauf (Sekunden)",
+          "active_interval": "Status bei offener Sitzung (Sekunden)",
+          "detail_interval": "Lastmanagement und PV-Status bei offener Sitzung (Sekunden)",
+          "rest_timeout": "Zeitlimit pro REST-Abfrage (Sekunden)",
+          "default_rfid": "Standard-RFID für den Teststart"
         },
         "data_description": {
-          "rfid_aliases": "Eine Karte pro Zeile, zum Beispiel A1B2C3D4 = Dienstwagen."
+          "rfid_aliases": "Eine Karte pro Zeile, zum Beispiel A1B2C3D4 = Dienstwagen.",
+          "idle_interval": "Erkennt eine neue Sitzung mit diesem Takt. Standard 120 Sekunden.",
+          "active_interval": "Aktualisiert Leistung und Sitzungsstatus. Standard 15 Sekunden.",
+          "detail_interval": "Liest die Detailwerte beim nächsten fälligen Statusabruf. Standard 60 Sekunden.",
+          "default_rfid": "Optionale bekannte Karten-ID. Der Teststart bleibt manuell."
         }
       }
     },
@@ -17,6 +26,45 @@
       "integration_not_loaded": "Die Integration ist derzeit nicht geladen.",
       "limit_update_failed": "Die Ladegrenze konnte nicht übernommen werden.",
       "invalid_rfid_aliases": "Gib pro Zeile einen eindeutigen RFID-Code und einen Namen im Format CODE = Name ein."
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "KEBA P40 verbinden",
+        "data": {
+          "host": "IP-Adresse oder Hostname",
+          "port": "REST-Port",
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Zugangsdaten erneuern",
+        "data": {
+          "host": "IP-Adresse oder Hostname",
+          "port": "REST-Port",
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      },
+      "reconfigure": {
+        "title": "REST-Verbindung bearbeiten",
+        "data": {
+          "host": "IP-Adresse oder Hostname",
+          "port": "REST-Port",
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Die KEBA-REST-API ist nicht erreichbar.",
+      "invalid_auth": "Die Zugangsdaten wurden abgelehnt."
+    },
+    "abort": {
+      "reauth_successful": "Zugangsdaten aktualisiert.",
+      "reconfigure_successful": "Verbindung aktualisiert."
     }
   }
 }

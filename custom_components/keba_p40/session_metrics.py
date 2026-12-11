@@ -20,6 +20,18 @@ def measurement(value):
     return None
 
 
+def phase_currents(wallbox):
+    meter = wallbox.get("meter")
+    if not isinstance(meter, dict):
+        return {}
+    return {
+        line["socketPhase"]: current
+        for line in meter.get("lines") or []
+        if isinstance(line, dict) and line.get("socketPhase") in ("L1", "L2", "L3")
+        and (current := measurement(line.get("current"))) is not None
+    }
+
+
 def _timestamp(value):
     try:
         return datetime.fromisoformat(value).timestamp()
@@ -137,12 +149,7 @@ class KebaSessionMetrics:
         elif current is not None and phases is not None:
             target_kw = round(current * phases * NOMINAL_VOLTAGE / 1_000_000, 3)
 
-        phase_measurements = {
-            line["socketPhase"]: current_ma
-            for line in meter.get("lines") or []
-            if isinstance(line, dict) and line.get("socketPhase") in ("L1", "L2", "L3")
-            and (current_ma := measurement(line.get("current"))) is not None
-        }
+        phase_measurements = phase_currents(wallbox)
         active_phases = (
             sum(current_ma > 500 for current_ma in phase_measurements.values())
             if phase_measurements else None
