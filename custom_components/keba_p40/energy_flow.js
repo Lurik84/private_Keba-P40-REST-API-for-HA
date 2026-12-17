@@ -66,79 +66,83 @@ cardTemplate.innerHTML = `
       background: color-mix(in srgb, var(--primary-color, #2a9c83) 16%, var(--surface));
     }
     .map {
-      display: grid;
-      --connector-height: 17px;
-      grid-template-columns: minmax(0, 1.12fr) minmax(12px, .31fr) repeat(2, minmax(0, .5fr))
-        minmax(12px, .31fr) minmax(0, 1.12fr);
-      grid-template-areas:
-        ". . . . . pv"
-        ". . . . . solarwire"
-        "grid gridwire gridwire housewire housewire house"
-        ". . . . . ."
-        ". . wallbox wallbox . .";
-      grid-template-rows: auto var(--connector-height) auto var(--connector-height) auto;
-      align-items: center;
-      padding: clamp(8px, 2cqw, 20px);
+      --fork-gap: clamp(8px, 2.4cqw, 20px);
+      --card: var(--ha-card-background, var(--card-background-color, #fff));
+      padding: clamp(10px, 2.5cqw, 22px);
       border: 1px solid var(--line);
-      border-radius: 14px;
-      background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 15px 15px;
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--surface) 75%, var(--card));
     }
-    .node {
-      display: grid; gap: 3px; align-self: stretch; justify-content: start; align-content: center;
-      min-width: 0; min-height: 84px; border: 1px solid var(--line);
-      border-top: 3px solid var(--tone); border-radius: 11px;
-      padding: clamp(6px, 1.6cqw, 13px);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
-      overflow-wrap: anywhere;
+    .meter {
+      --tone: var(--grid);
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+      gap: clamp(6px, 1.6cqw, 14px); margin-inline: auto;
+      width: min(100%, 420px); padding: clamp(8px, 2cqw, 14px);
+      border: 1px solid var(--line); border-radius: 12px; background: var(--card);
     }
-    .node[data-node=pv] { grid-area: pv; --tone: var(--solar); }
-    .node[data-node=grid] { grid-area: grid; --tone: var(--grid); }
-    .node[data-node=house] { grid-area: house; --tone: var(--house); }
-    .node[data-node=wallbox] { grid-area: wallbox; --tone: var(--charge); }
-    .node-title {
-      display: flex; align-items: center; gap: 5px;
-      color: var(--muted); font-size: clamp(.72rem, 1.6cqw, .88rem); font-weight: 600;
-    }
-    ha-icon { color: var(--tone); flex: 0 0 auto; --mdc-icon-size: 17px; width: 17px; height: 17px; }
+    .meter-value { text-align: right; }
+    .title { display: block; font-size: clamp(.82rem, 2cqw, 1rem); font-weight: 650; }
+    .muted { color: var(--muted); font-size: clamp(.7rem, 1.65cqw, .85rem); line-height: 1.25; }
     .power {
-      font-size: clamp(.94rem, 3.2cqw, 1.6rem); font-weight: 700;
-      white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -.025em;
+      display: block; font-size: clamp(.94rem, 3.2cqw, 1.5rem); font-weight: 700;
+      font-variant-numeric: tabular-nums; letter-spacing: -.025em; overflow-wrap: anywhere;
     }
-    .node-note { color: var(--muted); font-size: clamp(.65rem, 1.5cqw, .83rem); line-height: 1.32; }
+    .symbol {
+      display: grid; place-items: center; flex: 0 0 auto;
+      width: clamp(24px, 5cqw, 38px); height: clamp(24px, 5cqw, 38px);
+      border-radius: 8px; background: color-mix(in srgb, var(--tone) 15%, var(--card));
+    }
+    ha-icon { color: var(--tone); --mdc-icon-size: 19px; width: 19px; height: 19px; }
+    .distribution {
+      position: relative; height: 26px; width: calc(50% + var(--fork-gap) / 2);
+      display: grid; justify-items: center; margin-inline: auto;
+      border-bottom: 4px solid var(--line);
+    }
     .junction {
-      grid-column: 3 / 5; grid-row: 3; align-self: center; justify-self: center; z-index: 1;
-      width: 16px; height: 16px; display: grid; place-items: center;
-      border-radius: 50%; border: 2px solid var(--grid);
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      position: absolute; bottom: -7px; left: calc(50% - 5px); z-index: 1;
+      width: 10px; height: 10px; border-radius: 50%;
+      border: 2px solid var(--grid); background: var(--card);
     }
-    .junction::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--grid); }
-    .wire {
-      --angle: 90deg; --motion: 22px 0;
-      height: 4px; min-width: 0; align-self: center; background: var(--line);
-      border-radius: 2px;
-    }
-    .wire[data-wire=grid] { grid-area: gridwire; --tone: var(--grid); }
-    .wire[data-wire=house] { grid-area: housewire; --tone: var(--house); }
-    .wire[data-wire=pv] { grid-area: solarwire; --tone: var(--solar); }
-    .wire[data-wire=charge] {
-      grid-column: 3 / 5; grid-row: 3 / 5; --tone: var(--charge);
-      clip-path: inset(calc(50% - var(--connector-height) / 2) 0 0 0);
-    }
-    .wire.vertical {
-      --angle: 180deg; --motion: 0 22px;
-      width: 4px; height: 100%; justify-self: center;
-    }
+    .branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fork-gap); }
+    .branch-track { display: grid; justify-items: center; height: 24px; }
+    .wire { width: 4px; height: 100%; background: var(--line); }
+    .wire[data-wire=grid] { --tone: var(--grid); }
+    .wire[data-wire=house] { --tone: var(--house); }
+    .wire[data-wire=charge] { --tone: var(--charge); }
     .wire[data-direction=forward], .wire[data-direction=reverse] {
-      background-image: repeating-linear-gradient(var(--angle), var(--tone) 0 8px, transparent 8px 22px);
-      animation: transfer 1.15s linear infinite;
+      background-image: repeating-linear-gradient(180deg, var(--tone) 0 7px, transparent 7px 15px);
+      animation: transfer .9s linear infinite;
     }
     .wire[data-direction=reverse] { animation-direction: reverse; }
-    @keyframes transfer { to { background-position: var(--motion); } }
-    .map[data-layout=compact] {
-      grid-template: "pv grid house wallbox" auto / repeat(4, minmax(0, 1fr));
-      gap: 8px; background: var(--surface);
+    @keyframes transfer { to { background-position: 0 15px; } }
+    .branch { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+    .branch--emma { --tone: var(--house); }
+    .branch--wallbox { --tone: var(--charge); }
+    .branch-card {
+      align-content: start; display: grid; gap: clamp(7px, 1.8cqw, 14px);
+      min-width: 0; padding: clamp(8px, 2cqw, 16px); border: 1px solid var(--line);
+      border-top: 3px solid var(--tone); border-radius: 12px;
+      background: color-mix(in srgb, var(--tone) 6%, var(--card));
     }
-    .map[data-layout=compact] :is(.wire, .junction) { display: none; }
+    .branch-header { display: flex; align-items: flex-start; gap: 8px; }
+    .branch-header h3 { margin: 0; }
+    .branch-flux { margin-top: 4px; }
+    .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .tile {
+      display: grid; gap: 2px; min-width: 0;
+      padding: clamp(5px, 1.55cqw, 10px); border: 1px solid var(--line);
+      border-radius: 8px; background: var(--card);
+    }
+    .tile--pv { --tone: var(--solar); }
+    .tile-title, .battery { display: flex; align-items: center; gap: 5px; }
+    .tile-title ha-icon, .battery ha-icon { --mdc-icon-size: 15px; width: 15px; height: 15px; }
+    .battery { padding-inline: 5px; }
+    .charge-summary { display: grid; gap: 5px; }
+    .charge-summary .power { font-size: clamp(1.25rem, 5cqw, 2.15rem); line-height: 1.12; }
+    .map[data-layout=compact] :is(.distribution, .branch-track) { display: none; }
+    .map[data-layout=compact] .branches { margin-top: var(--fork-gap); }
+    .map[data-layout=compact] .branch { grid-template-rows: 1fr; }
+    .map[data-layout=compact] .meter { width: 100%; }
     .context { margin: 10px 0 0; display: grid; gap: 4px; }
     .controls {
       margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px;
@@ -162,10 +166,12 @@ cardTemplate.innerHTML = `
     .message { color: var(--muted); min-height: 1.1em; }
     select { max-width: min(250px, 80cqw); }
     [hidden] { display: none !important; }
-    @container (max-width: 510px) {
-      .map[data-layout=compact] { grid-template: "pv grid" auto "house wallbox" auto / repeat(2, minmax(0, 1fr)); }
-      .map { --connector-height: 13px; }
-      .node-title ha-icon { display: none; }
+    @container (max-width: 485px) {
+      .source-grid { grid-template-columns: 1fr; }
+      .branch-header { display: grid; gap: 5px; }
+      .branch-header .symbol { display: none; }
+      .branch-card .metrics { display: grid; gap: 6px; font-size: .75rem; }
+      .branch-card .metrics div { display: grid; gap: 0; min-width: 0; overflow-wrap: anywhere; }
     }
     @media (prefers-reduced-motion: reduce) {
       .wire { animation: none !important; }
@@ -182,43 +188,74 @@ cardTemplate.innerHTML = `
         <button type="button" data-layout="compact" aria-pressed="false">Kompakt</button>
       </div>
     </header>
-    <div class="map" data-layout="map" role="group" aria-label="Stromfluss zwischen PV, Netz, Haus und Wallbox">
-      <div class="node" data-node="pv">
-        <span class="node-title"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>PV</span>
-        <strong class="power" data-text="pv">–</strong>
-        <span class="node-note" data-text="pv_note">Erzeugung</span>
+    <div class="map" data-layout="map" role="group" aria-label="Hauptzähler mit separaten Abgängen für Huawei EMMA und KEBA">
+      <div class="meter">
+        <span class="symbol"><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon></span>
+        <div>
+          <span class="title">Hauptzähler</span>
+          <span class="muted">Netzanschluss</span>
+        </div>
+        <div class="meter-value">
+          <strong class="power" data-text="grid">–</strong>
+          <span class="muted" data-text="grid_note">Netzanschluss</span>
+        </div>
       </div>
-      <div class="node" data-node="grid">
-        <span class="node-title"><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>Hauptzähler</span>
-        <strong class="power" data-text="grid">–</strong>
-        <span class="node-note" data-text="grid_note">Netzanschluss</span>
+      <div class="distribution" aria-hidden="true">
+        <span class="wire" data-wire="grid"></span>
+        <span class="junction"></span>
       </div>
-      <div class="node" data-node="house">
-        <span class="node-title"><ha-icon icon="mdi:home-lightning-bolt-outline" aria-hidden="true"></ha-icon>EMMA · Haus</span>
-        <strong class="power" data-text="house">–</strong>
-        <span class="node-note" data-text="house_note">Hausverbrauch</span>
+      <div class="branches">
+        <section class="branch branch--emma" aria-labelledby="emma-branch">
+          <div class="branch-track" aria-hidden="true"><span class="wire" data-wire="house"></span></div>
+          <div class="branch-card">
+            <div class="branch-header">
+              <span class="symbol"><ha-icon icon="mdi:home-lightning-bolt-outline" aria-hidden="true"></ha-icon></span>
+              <div>
+                <h3 class="title" id="emma-branch">Huawei EMMA</h3>
+                <p class="muted">Hauszweig</p>
+                <p class="muted branch-flux" data-text="branch"></p>
+              </div>
+            </div>
+            <div class="source-grid">
+              <div class="tile tile--pv">
+                <span class="tile-title muted"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>PV</span>
+                <strong class="power" data-text="pv">–</strong>
+                <span class="muted" data-text="pv_note">Wirkleistung</span>
+              </div>
+              <div class="tile">
+                <span class="tile-title muted"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon>Haus</span>
+                <strong class="power" data-text="house">–</strong>
+                <span class="muted" data-text="house_note">Verbrauch</span>
+              </div>
+            </div>
+            <div class="battery muted"><ha-icon icon="mdi:battery-outline" aria-hidden="true"></ha-icon>Hausspeicher</div>
+          </div>
+        </section>
+        <section class="branch branch--wallbox" aria-labelledby="wallbox-branch">
+          <div class="branch-track" aria-hidden="true"><span class="wire" data-wire="charge"></span></div>
+          <div class="branch-card">
+            <div class="branch-header">
+              <span class="symbol"><ha-icon icon="mdi:ev-station" aria-hidden="true"></ha-icon></span>
+              <div>
+                <h3 class="title" id="wallbox-branch">KEBA Wallbox</h3>
+                <p class="muted">Separater Abgang</p>
+              </div>
+            </div>
+            <div class="charge-summary">
+              <strong class="power" data-text="wallbox">–</strong>
+              <span class="muted" data-text="wallbox_note">Ladeleistung</span>
+            </div>
+            <dl class="metrics">
+              <div><dt>Aktive Phasen</dt><dd data-text="phases">–</dd></div>
+              <div><dt>Sitzungsenergie</dt><dd data-text="session_energy">–</dd></div>
+              <div><dt>Angebotener Strom</dt><dd data-text="offered_current">–</dd></div>
+            </dl>
+          </div>
+        </section>
       </div>
-      <div class="node" data-node="wallbox">
-        <span class="node-title"><ha-icon icon="mdi:ev-station" aria-hidden="true"></ha-icon>Wallbox</span>
-        <strong class="power" data-text="wallbox">–</strong>
-        <span class="node-note" data-text="wallbox_note">Ladeleistung</span>
-      </div>
-      <div class="junction" role="img" aria-label="Abzweig zwischen Hauptzähler, Haus und Wallbox"></div>
-      <div class="wire" data-wire="grid" aria-hidden="true"></div>
-      <div class="wire" data-wire="house" aria-hidden="true"></div>
-      <div class="wire vertical" data-wire="pv" aria-hidden="true"></div>
-      <div class="wire vertical" data-wire="charge" aria-hidden="true"></div>
     </div>
-    <div class="context subtle">
-      <p data-text="branch"></p>
-      <p data-text="sources"></p>
-    </div>
+    <p class="context subtle" data-text="sources"></p>
     <div class="controls">
-      <dl class="metrics">
-        <div><dt>Aktive Phasen</dt><dd data-text="phases">–</dd></div>
-        <div><dt>Sitzungsenergie</dt><dd data-text="session_energy">–</dd></div>
-        <div><dt>Angebotener Strom</dt><dd data-text="offered_current">–</dd></div>
-      </dl>
       <div class="main-controls">
         <label>Lademodus<select data-choice="mode"></select></label>
         <form data-number="limit">
@@ -354,16 +391,17 @@ class KebaEnergyFlow extends HTMLElement {
     const labels = {
       control: status === "–" ? "Wallbox-Status nicht verfügbar" : status,
       pv: formatPower(pv),
-      pv_note: sourceNote(sources.pv, pv, "PV-Wirkleistung"),
+      pv_note: sourceNote(sources.pv, pv, "Wirkleistung"),
       grid: formatPower(grid === null ? null : Math.abs(grid)),
       grid_note: sourceNote(sources.grid, grid, gridLabel),
       house: formatPower(house),
-      house_note: sourceNote(sources.house, house, "Hausverbrauch"),
+      house_note: sourceNote(sources.house, house, "Verbrauch"),
       wallbox: formatPower(wallbox),
       wallbox_note: this.entity("session")?.state === "on" ? "Sitzung offen" : "Ladeleistung",
-      branch: houseBranch === null ? "" : `Hauszweig rechnerisch · ${formatPower(Math.abs(houseBranch))} ${houseBranch < 0 ? "zum Abzweig" : "zum Haus"}`,
+      branch: houseBranch === null ? "" : houseBranch === 0 ? "0 W · ausgeglichen" :
+        `${formatPower(Math.abs(houseBranch))} ${houseBranch < 0 ? "zum Abzweig" : "zum Haus"} · berechnet`,
       sources: [sources.pv, sources.grid, sources.house].every(Boolean)
-        ? "Netzeinspeisung kann auch aus dem Speicher kommen."
+        ? ""
         : "PV, Hauptzähler und EMMA unter KEBA P40 → Konfigurieren auswählen.",
       phases: this.entityText("phases"),
       session_energy: this.entityText("session_energy"),
@@ -374,7 +412,7 @@ class KebaEnergyFlow extends HTMLElement {
       setText(this.labels[key], value);
       this.labels[key].hidden = !value;
     }
-    const flows = { pv: pv > 0 ? pv : null, grid, house: houseBranch, charge: wallbox > 0 ? wallbox : null };
+    const flows = { grid, house: houseBranch, charge: wallbox > 0 ? wallbox : null };
     for (const wire of this.wires) {
       const watts = flows[wire.dataset.wire];
       wire.dataset.direction = watts > 50 ? "forward" : watts < -50 ? "reverse" : "idle";

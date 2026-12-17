@@ -4,9 +4,11 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
-## Version 0.4.3 – Energiefluss und Ladesteuerung
+## Version 0.4.4 – Energiefluss mit getrennten Abgängen
 
-Im Dashboard unter **Laden** zeigt **Energiefluss** PV, Hauptzähler, den EMMA-Hauszweig und die Wallbox. Bei einem messbaren Stromfluss bewegen sich die Linien in Flussrichtung. **Kompakt** zeigt dieselben Messwerte in Kacheln. Beide Ansichten bieten Lademodus, Wattgrenze, Pause und Fortsetzen. Unter **Phasen, Strom und RFID** stehen die weiteren Ladeaktionen. Die Ansichten **Ladevorgänge** und **Details** zeigen Historie, Diagnose und Wallbox-Einstellungen.
+Im Dashboard unter **Laden** verzweigt **Energiefluss** hinter dem Hauptzähler in zwei getrennte Abgänge. Der **Huawei-EMMA-Hauszweig** gruppiert PV, Hausverbrauch und Hausspeicher. Die **KEBA-Wallbox** hat einen eigenen Abgang mit Ladeleistung, Phasen und Sitzungsenergie. Die Leitungen zeigen die Richtung des Netzflusses, des rechnerischen EMMA-Zweigs und der Wallbox-Leistung. Der Hausspeicher ist im EMMA-Zweig als Anlage eingezeichnet. **Kompakt** zeigt dieselben Messwerte ohne Leitungen.
+
+Beide Ansichten bieten Lademodus, Wattgrenze, Pause und Fortsetzen. Unter **Phasen, Strom und RFID** stehen die weiteren Ladeaktionen. Die Ansichten **Ladevorgänge** und **Details** zeigen Historie, Diagnose und Wallbox-Einstellungen.
 
 | Energiefluss mit Einspeisung | Kompaktansicht mit Netzbezug |
 | --- | --- |
@@ -22,7 +24,7 @@ Unter **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren** gib
 
 Wenn dein Hauptzähler Netzbezug negativ meldet, schalte **Hauptzähler meldet Netzbezug positiv** aus. Die Grafik verwendet anschließend die passende Richtung für Netzbezug und Einspeisung. Der Fluss im EMMA-Zweig ergibt sich rechnerisch aus der Netzleistung abzüglich der gemessenen Wallbox-Leistung. Zeitversetzte Sensorwerte können dort zu kurzzeitigen Abweichungen führen.
 
-Die drei Sensoren liefern die Werte für das Dashboard. Netzeinspeisung kann auch aus dem Hausspeicher stammen. Für eine automatische Ladefreigabe mit Akkuschutz brauchen wir zusätzlich die gerichtete Lade- und Entladeleistung des Speichers oder ein entsprechendes Freigabesignal von Huawei.
+Die drei Sensoren liefern die Werte für das Dashboard. Der Hauptzähler erfasst beide Abgänge, während EMMA ihren Hauszweig erfasst.
 
 ## Version 0.4.2 – Sparsame Abfragen, Diagnose und Bedienung
 

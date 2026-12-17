@@ -154,7 +154,7 @@ async def async_register_dashboard_assets(hass):
 
     scripts = {
         "/keba-p40-session-chart.js": ("session_chart.js", "0.3.3"),
-        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.3"),
+        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.4"),
     }
     await hass.http.async_register_static_paths([
         StaticPathConfig(url, str(Path(__file__).with_name(name)), False)
