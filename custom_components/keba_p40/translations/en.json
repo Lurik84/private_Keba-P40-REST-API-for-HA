@@ -11,14 +11,22 @@
           "active_interval": "Open-session status interval (seconds)",
           "detail_interval": "Open-session load management and PV interval (seconds)",
           "rest_timeout": "REST request timeout (seconds)",
-          "default_rfid": "Default RFID for test start"
+          "default_rfid": "Default RFID for test start",
+          "pv_power_entity": "PV active power",
+          "grid_power_entity": "Main grid meter (instantaneous power)",
+          "emma_power_entity": "Huawei EMMA home power",
+          "grid_import_positive": "Grid import is positive"
         },
         "data_description": {
           "rfid_aliases": "Enter one card per line, for example A1B2C3D4 = Company car.",
           "idle_interval": "Controls how soon a new session is detected. Default 120 seconds.",
           "active_interval": "Updates power and session status. Default 15 seconds.",
           "detail_interval": "Reads details on the next eligible status poll. Default 60 seconds.",
-          "default_rfid": "An optional known card ID. Test starts remain manual."
+          "default_rfid": "An optional known card ID. Test starts remain manual.",
+          "pv_power_entity": "Select a power sensor in W or kW.",
+          "grid_power_entity": "Select the signed power sensor at the main meter.",
+          "emma_power_entity": "Select the house power sensor on the EMMA branch excluding the wallbox.",
+          "grid_import_positive": "Turn this off when your grid meter reports import as negative."
         }
       }
     },

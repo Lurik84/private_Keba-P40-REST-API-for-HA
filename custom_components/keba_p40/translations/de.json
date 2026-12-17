@@ -11,14 +11,22 @@
           "active_interval": "Status bei offener Sitzung (Sekunden)",
           "detail_interval": "Lastmanagement und PV-Status bei offener Sitzung (Sekunden)",
           "rest_timeout": "Zeitlimit pro REST-Abfrage (Sekunden)",
-          "default_rfid": "Standard-RFID für den Teststart"
+          "default_rfid": "Standard-RFID für den Teststart",
+          "pv_power_entity": "PV-Wirkleistung",
+          "grid_power_entity": "Hauptzähler am Netzanschluss (aktuelle Leistung)",
+          "emma_power_entity": "Huawei EMMA – Leistung normales Haus",
+          "grid_import_positive": "Hauptzähler meldet Netzbezug positiv"
         },
         "data_description": {
           "rfid_aliases": "Eine Karte pro Zeile, zum Beispiel A1B2C3D4 = Dienstwagen.",
           "idle_interval": "Erkennt eine neue Sitzung mit diesem Takt. Standard 120 Sekunden.",
           "active_interval": "Aktualisiert Leistung und Sitzungsstatus. Standard 15 Sekunden.",
           "detail_interval": "Liest die Detailwerte beim nächsten fälligen Statusabruf. Standard 60 Sekunden.",
-          "default_rfid": "Optionale bekannte Karten-ID. Der Teststart bleibt manuell."
+          "default_rfid": "Optionale bekannte Karten-ID. Der Teststart bleibt manuell.",
+          "pv_power_entity": "Wähle einen Leistungssensor in W oder kW.",
+          "grid_power_entity": "Wähle die vorzeichenbehaftete Leistung am Hauptzähler.",
+          "emma_power_entity": "Wähle die Hausleistung am EMMA-Zweig ohne Wallbox.",
+          "grid_import_positive": "Schalte diese Option aus, wenn dein Zähler bei Netzbezug einen negativen Wert liefert."
         }
       }
     },

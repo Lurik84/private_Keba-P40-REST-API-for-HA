@@ -5,18 +5,21 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    EntitySelector, EntitySelectorConfig, TextSelector, TextSelectorConfig, TextSelectorType,
+)
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .api import KebaApi
 from .const import (
     CONF_DEFAULT_RFID, CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, CONF_PORT, CONF_RFID_ALIASES,
-    DEFAULT_PORT, DOMAIN, NETWORK_OPTIONS,
+    CONF_GRID_IMPORT_POSITIVE, DEFAULT_PORT, DOMAIN, ENERGY_POWER_ENTITIES, NETWORK_OPTIONS,
 )
 
 
 _PORT_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+_POWER_SENSOR = EntitySelector(EntitySelectorConfig(domain="sensor"))
 
 
 def _parse_card_aliases(text):
@@ -127,32 +130,46 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                         await coordinator.set_poll_settings(poll_settings)
                         coordinator.default_rfid = user_input.get(CONF_DEFAULT_RFID, "").strip()
                         coordinator.history.set_card_aliases(aliases)
+                        # A cleared selector is omitted by the frontend.
+                        other_options = {
+                            key: value for key, value in options.items()
+                            if key not in ENERGY_POWER_ENTITIES
+                        }
+                        energy_options = {
+                            key: user_input[key] for key in ENERGY_POWER_ENTITIES if user_input.get(key)
+                        }
                         return self.async_create_entry(
                             title="", data={
-                                **options, **limits, **poll_settings,
+                                **other_options, **limits, **poll_settings, **energy_options,
+                                CONF_GRID_IMPORT_POSITIVE: user_input.get(CONF_GRID_IMPORT_POSITIVE, True),
                                 CONF_RFID_ALIASES: aliases,
                                 CONF_DEFAULT_RFID: coordinator.default_rfid,
                             }
                         )
 
+        schema = vol.Schema({
+            vol.Required(CONF_ENABLE_22_KW, default=values.get(CONF_ENABLE_22_KW, False)): bool,
+            vol.Required(
+                CONF_ENABLE_20_A_SINGLE_PHASE,
+                default=values.get(CONF_ENABLE_20_A_SINGLE_PHASE, False),
+            ): bool,
+            vol.Optional(CONF_RFID_ALIASES, default=aliases_text): TextSelector(
+                TextSelectorConfig(multiline=True)
+            ),
+            vol.Optional(CONF_DEFAULT_RFID, default=values.get(CONF_DEFAULT_RFID, "")): _PASSWORD,
+            **{
+                vol.Required(key, default=values.get(key, default)): vol.All(
+                    vol.Coerce(int), vol.Range(min=minimum, max=maximum)
+                )
+                for key, (default, minimum, maximum) in NETWORK_OPTIONS.items()
+            },
+            **{vol.Optional(key): _POWER_SENSOR for key in ENERGY_POWER_ENTITIES},
+            vol.Required(
+                CONF_GRID_IMPORT_POSITIVE, default=values.get(CONF_GRID_IMPORT_POSITIVE, True)
+            ): bool,
+        })
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema({
-                vol.Required(CONF_ENABLE_22_KW, default=values.get(CONF_ENABLE_22_KW, False)): bool,
-                vol.Required(
-                    CONF_ENABLE_20_A_SINGLE_PHASE,
-                    default=values.get(CONF_ENABLE_20_A_SINGLE_PHASE, False),
-                ): bool,
-                vol.Optional(CONF_RFID_ALIASES, default=aliases_text): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Optional(CONF_DEFAULT_RFID, default=values.get(CONF_DEFAULT_RFID, "")): _PASSWORD,
-                **{
-                    vol.Required(key, default=values.get(key, default)): vol.All(
-                        vol.Coerce(int), vol.Range(min=minimum, max=maximum)
-                    )
-                    for key, (default, minimum, maximum) in NETWORK_OPTIONS.items()
-                },
-            }),
+            data_schema=self.add_suggested_values_to_schema(schema, values),
             errors=errors,
         )

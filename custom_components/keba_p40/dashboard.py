@@ -12,7 +12,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.json import json_bytes, json_fragment
 from homeassistant.util.yaml import load_yaml_dict
 
-from .const import DOMAIN
+from .const import (
+    CONF_EMMA_POWER, CONF_GRID_IMPORT_POSITIVE, CONF_GRID_POWER, CONF_PV_POWER, DOMAIN,
+)
 
 _TEMPLATE = Path(__file__).with_name("dashboard.yaml")
 _ENTITY_IDS = {
@@ -27,6 +29,13 @@ _ENTITY_IDS = {
     "select.wallbox_phasen": "phase_select",
     "button.laden_pausieren": "pause_charging",
     "button.laden_fortsetzen": "resume_charging",
+    "button.laden_starten": "start_charging",
+    "button.laden_stoppen": "stop_charging",
+    "button.stecker_entriegeln": "unlock_connector",
+    "button.keba_pv_boost_fur_30_minuten": "pv_boost",
+    "switch.keba_internes_pv_laden": "pv_enable",
+    "switch.wallbox_kabel_dauerhaft_verriegeln": "permanently_locked",
+    "number.wallbox_led_helligkeit": "led_brightness",
     "select.rfid_testkarte": "rfid_test_card",
     "button.laden_starten_mit_rfid_test": "rfid_test_start",
     "sensor.wallbox_leistung": "power",
@@ -69,6 +78,27 @@ def _replace_entities(value, entity_ids):
     return value
 
 
+def _energy_sources(entry):
+    return {
+        "pv": entry.options.get(CONF_PV_POWER),
+        "grid": entry.options.get(CONF_GRID_POWER),
+        "house": entry.options.get(CONF_EMMA_POWER),
+        "grid_import_positive": entry.options.get(CONF_GRID_IMPORT_POSITIVE, True),
+    }
+
+
+def _set_energy_sources(value, sources):
+    if isinstance(value, dict):
+        if value.get("type") == "custom:keba-energy-flow":
+            value["sources"] = sources
+        else:
+            for item in value.values():
+                _set_energy_sources(item, sources)
+    elif isinstance(value, list):
+        for item in value:
+            _set_energy_sources(item, sources)
+
+
 class KebaDashboard(LovelaceConfig):
     """Resolve registry IDs each time Home Assistant opens the dashboard."""
 
@@ -83,6 +113,13 @@ class KebaDashboard(LovelaceConfig):
         })
         self._entry = entry
         self._template = template
+        self._sources = _energy_sources(entry)
+
+    async def async_options_updated(self, hass, entry):
+        sources = _energy_sources(entry)
+        if sources != self._sources:
+            self._sources = sources
+            self._config_updated()
 
     @property
     def mode(self):
@@ -103,7 +140,9 @@ class KebaDashboard(LovelaceConfig):
                 domain, DOMAIN, unique_id
             ) or f"{domain}.keba_p40_missing_{unique_id.lower()}"
 
-        return _replace_entities(self._template, entity_ids)
+        config = _replace_entities(self._template, entity_ids)
+        _set_energy_sources(config, _energy_sources(self._entry))
+        return config
 
     async def async_json(self, force):
         return json_fragment(json_bytes(await self.async_load(force)))
@@ -113,10 +152,16 @@ async def async_register_dashboard_assets(hass):
     if hass.http is None or LOVELACE_DATA not in hass.data:
         return
 
-    url = "/keba-p40-session-chart.js"
-    script = Path(__file__).with_name("session_chart.js")
-    await hass.http.async_register_static_paths([StaticPathConfig(url, str(script), False)])
-    frontend.add_extra_js_url(hass, f"{url}?v=0.3.3")
+    scripts = {
+        "/keba-p40-session-chart.js": ("session_chart.js", "0.3.3"),
+        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.3"),
+    }
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(url, str(Path(__file__).with_name(name)), False)
+        for url, (name, _) in scripts.items()
+    ])
+    for url, (_, version) in scripts.items():
+        frontend.add_extra_js_url(hass, f"{url}?v={version}")
 
 
 async def async_register_dashboard(hass, entry):
@@ -141,6 +186,7 @@ async def async_register_dashboard(hass, entry):
         config={"mode": MODE_YAML},
     )
     lovelace.dashboards[url_path] = config
+    entry.async_on_unload(entry.add_update_listener(config.async_options_updated))
 
     @callback
     def remove_dashboard():

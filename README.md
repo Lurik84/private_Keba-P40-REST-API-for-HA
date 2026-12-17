@@ -4,6 +4,26 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.4.3 – Energiefluss und Ladesteuerung
+
+Im Dashboard unter **Laden** zeigt **Energiefluss** PV, Hauptzähler, den EMMA-Hauszweig und die Wallbox. Bei einem messbaren Stromfluss bewegen sich die Linien in Flussrichtung. **Kompakt** zeigt dieselben Messwerte in Kacheln. Beide Ansichten bieten Lademodus, Wattgrenze, Pause und Fortsetzen. Unter **Phasen, Strom und RFID** stehen die weiteren Ladeaktionen. Die Ansichten **Ladevorgänge** und **Details** zeigen Historie, Diagnose und Wallbox-Einstellungen.
+
+| Energiefluss mit Einspeisung | Kompaktansicht mit Netzbezug |
+| --- | --- |
+| ![Animierter Energiefluss mit simulierten PV- und Ladeleistungen](dashboards/keba-p40-energiefluss.png) | ![Kompaktansicht mit simulierten Messwerten](dashboards/keba-p40-energie-kompakt.png) |
+
+Unter **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren** gibt es drei Auswahlfelder für die vorhandenen Home-Assistant-Sensoren.
+
+| Feld | Messwert |
+| --- | --- |
+| PV-Wirkleistung | Aktuelle PV-Erzeugung in W oder kW |
+| Hauptzähler am Netzanschluss | Vorzeichenbehaftete aktuelle Leistung in W oder kW |
+| Huawei EMMA – Leistung normales Haus | Aktuelle Hausleistung am EMMA-Zweig ohne Wallbox in W oder kW |
+
+Wenn dein Hauptzähler Netzbezug negativ meldet, schalte **Hauptzähler meldet Netzbezug positiv** aus. Die Grafik verwendet anschließend die passende Richtung für Netzbezug und Einspeisung. Der Fluss im EMMA-Zweig ergibt sich rechnerisch aus der Netzleistung abzüglich der gemessenen Wallbox-Leistung. Zeitversetzte Sensorwerte können dort zu kurzzeitigen Abweichungen führen.
+
+Die drei Sensoren liefern die Werte für das Dashboard. Netzeinspeisung kann auch aus dem Hausspeicher stammen. Für eine automatische Ladefreigabe mit Akkuschutz brauchen wir zusätzlich die gerichtete Lade- und Entladeleistung des Speichers oder ein entsprechendes Freigabesignal von Huawei.
+
 ## Version 0.4.2 – Sparsame Abfragen, Diagnose und Bedienung
 
 Unter **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren** kannst du die Intervalle und das Zeitlimit pro REST-Anfrage einstellen. Die folgenden Werte gelten standardmäßig.
