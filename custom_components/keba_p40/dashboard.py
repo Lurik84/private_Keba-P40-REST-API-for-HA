@@ -18,6 +18,10 @@ from .const import (
 
 _TEMPLATE = Path(__file__).with_name("dashboard.yaml")
 _ENTITY_IDS = {
+    "sensor.wallbox_energiebilanz": "energy_balance",
+    "sensor.wallbox_pv_ladeleistung": "balance_live_pv_w",
+    "sensor.wallbox_netz_ladeleistung": "balance_live_grid_w",
+    "sensor.wallbox_pv_anteil": "balance_live_pv_percent",
     "binary_sensor.ladesitzung_aktiv": "session_active",
     "binary_sensor.wallbox_ladt": "charging",
     "binary_sensor.wallbox_api_erreichbar": "connectivity",
@@ -153,8 +157,9 @@ async def async_register_dashboard_assets(hass):
         return
 
     scripts = {
-        "/keba-p40-session-chart.js": ("session_chart.js", "0.4.5"),
-        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.5"),
+        "/keba-p40-session-chart.js": ("session_chart.js", "0.5.0"),
+        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.5.0"),
+        "/keba-p40-balance.js": ("balance.js", "0.5.0"),
     }
     await hass.http.async_register_static_paths([
         StaticPathConfig(url, str(Path(__file__).with_name(name)), False)

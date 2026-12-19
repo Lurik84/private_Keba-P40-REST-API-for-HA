@@ -2,7 +2,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Ladegrenzen, Abfragen, RFID und Energiesensoren",
+        "title": "Ladegrenzen, Abfragen, RFID, Energiesensoren und Tarife",
         "data": {
           "enable_22_kw": "22 kW dreiphasig aktivieren",
           "enable_20_a_single_phase": "20 A einphasig aktivieren",
@@ -15,7 +15,9 @@
           "pv_power_entity": "PV-Wirkleistung",
           "grid_power_entity": "Hauptzähler am Netzanschluss (aktuelle Leistung)",
           "emma_power_entity": "Huawei EMMA – Leistung normales Haus",
-          "grid_import_positive": "Hauptzähler meldet Netzbezug positiv"
+          "grid_import_positive": "Hauptzähler meldet Netzbezug positiv",
+          "dkv_ct_per_kwh": "DKV-Rückvergütung",
+          "feed_in_ct_per_kwh": "Einspeisevergütung"
         },
         "data_description": {
           "rfid_aliases": "Eine Karte pro Zeile, zum Beispiel A1B2C3D4 = Dienstwagen.",
@@ -26,14 +28,17 @@
           "pv_power_entity": "Wähle einen Leistungssensor in W oder kW.",
           "grid_power_entity": "Wähle die vorzeichenbehaftete Leistung am Hauptzähler.",
           "emma_power_entity": "Wähle die Hausleistung am EMMA-Zweig ohne Wallbox.",
-          "grid_import_positive": "Schalte diese Option aus, wenn dein Zähler bei Netzbezug einen negativen Wert liefert."
+          "grid_import_positive": "Schalte diese Option aus, wenn dein Zähler bei Netzbezug einen negativen Wert liefert.",
+          "dkv_ct_per_kwh": "In Cent pro kWh für alle Ladungen dieser Box. Leer lassen, um die Berechnung auszuschalten. Eine Änderung gilt ab dem nächsten Messpunkt.",
+          "feed_in_ct_per_kwh": "Entgangene Vergütung je selbst genutzter PV-kWh in Cent. Prüfe den Vorgabewert von 8 ct/kWh."
         }
       }
     },
     "error": {
       "integration_not_loaded": "Die Integration ist derzeit nicht geladen.",
       "limit_update_failed": "Die Ladegrenze konnte nicht übernommen werden.",
-      "invalid_rfid_aliases": "Gib pro Zeile einen eindeutigen RFID-Code und einen Namen im Format CODE = Name ein."
+      "invalid_rfid_aliases": "Gib pro Zeile einen eindeutigen RFID-Code und einen Namen im Format CODE = Name ein.",
+      "invalid_rate": "Bitte einen gültigen Tarif in Cent je kWh eingeben."
     }
   },
   "config": {

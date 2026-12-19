@@ -139,6 +139,16 @@ class KebaSessionChart extends HTMLElement {
       node("p", "Für diese Sitzung liegen keine lokal aufgezeichneten Leistungswerte vor.", card);
       return;
     }
+    if (curve.energy) {
+      const e = curve.energy;
+      stat("PV-Ladung", `${format(e.pv_kwh, 3)} kWh`);
+      stat("Netzladung", `${format(e.grid_kwh, 3)} kWh`);
+      if (e.unknown_kwh) stat("Nicht zugeordnet", `${format(e.unknown_kwh, 3)} kWh`);
+      if (e.pv_percent != null) stat("PV-Anteil", `${format(e.pv_percent)} %`);
+      if (e.benefit_eur != null) stat("PV-Mehrertrag", `${format(e.benefit_eur, 2)} €`);
+      if (e.unpriced_pv_kwh) node("p", `${format(e.unpriced_pv_kwh, 3)} kWh PV ohne DKV-Tarif.`, card);
+      if (curve.meter_warning) node("p", "Zählerstand und Sitzungsenergie weichen ab. Bitte Werte prüfen.", card);
+    }
     stat("Ladezeit (geschätzt)", duration(curve.charging_s));
     stat("Pause (geschätzt)", duration(curve.paused_s));
     stat("Ø beim Laden", `${format(curve.charging_average_kw, 2)} kW`);

@@ -7,6 +7,7 @@ from math import isfinite
 from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_ACTIVE_INTERVAL, DOMAIN, NOMINAL_VOLTAGE, PHASE_COUNTS
+from .energy import account, periods, read_sample, reconcile, summarize
 
 MAX_CURVES = 10
 MAX_POINTS = 240
@@ -93,6 +94,8 @@ def _accumulate(curve, sample, max_gap):
 
 def _public_curve(curve):
     return {
+        "energy": summarize(curve["energy"]) if "energy" in curve else None,
+        "meter_warning": bool(curve.get("meter_mismatch") or curve.get("meter_reset")),
         "start": curve["start"],
         "end": curve["end"],
         "charging_s": curve["charging_s"],
@@ -109,15 +112,22 @@ def _public_curve(curve):
 
 class KebaSessionMetrics:
     def __init__(self, hass, entry_id):
+        self._hass = hass
+        self.sample = None
+        self.balance = {}
+        self.session = None
+        self._previous = None
         self._store = Store(
             hass, 1, f"{DOMAIN}_session_metrics.{entry_id}", serialize_in_event_loop=True
         )
-        self._data = {"active": None, "pending": [], "completed": {}}
+        self._data = {"active": None, "pending": [], "completed": {}, "months": {}}
         self._dirty = False
 
     async def async_load(self):
         if (data := await self._store.async_load()) is not None:
             self._data = data
+            # Existing 0.4.x curves have no simultaneous grid measurements.
+            self._data.setdefault("months", {})
 
     async def async_save(self):
         if self._dirty:
@@ -135,24 +145,39 @@ class KebaSessionMetrics:
         self._dirty = True
         self._store.async_delay_save(self._take_snapshot, SAVE_INTERVAL_SECONDS)
 
-    def observe(self, wallbox, configs, requested_phases, *, now=None, poll_interval=DEFAULT_ACTIVE_INTERVAL):
+    def snapshot(self, wallbox, options, now):
+        meter = wallbox.get("meter")
+        value = measurement(meter.get("meterValue")) if isinstance(meter, dict) else None
+        return read_sample(self._hass, options, now, value, power_kw(wallbox))
+
+    def observe(self, wallbox, configs, requested_phases, *, now=None,
+                poll_interval=DEFAULT_ACTIVE_INTERVAL, sample=None, interrupted=False):
+        now = int(time.time()) if now is None else now
+        self.sample = sample or self.snapshot(wallbox, {}, now)
+        self.session = None
+        if interrupted:
+            self._previous = None
         active = wallbox.get("sessionActive")
         if type(active) is not bool:
+            self._previous = None
+            self.balance = periods(self._data["months"], now)
             return
 
-        now = int(time.time()) if now is None else now
         # Keep the 90-second gap rule for normal sampling. Leave room for
         # request latency when the configured interval itself is longer.
         max_gap = max(MAX_SAMPLE_GAP_SECONDS, 1.5 * poll_interval)
         curve = self._data["active"]
         if not active:
             if curve is not None:
+                account(curve, self._data["months"], self._previous, self.sample, max_gap)
                 curve["end"] = now
                 if now > curve["points"][-1][0]:
                     _accumulate(curve, [now, None, None, None], max_gap)
                 self._data["pending"] = [*self._data["pending"], curve][-MAX_CURVES:]
                 self._data["active"] = None
                 self._schedule_save()
+            self._previous = None
+            self.balance = periods(self._data["months"], now)
             return
 
         if curve is None:
@@ -163,6 +188,10 @@ class KebaSessionMetrics:
             }
             self._data["active"] = curve
 
+        account(curve, self._data["months"], self._previous, self.sample, max_gap)
+        self._previous = self.sample
+        self.session = summarize(curve["energy"])
+        self.balance = periods(self._data["months"], now)
         meter = wallbox.get("meter")
         meter = meter if isinstance(meter, dict) else {}
         meter_value = measurement(meter.get("meterValue"))
@@ -213,10 +242,13 @@ class KebaSessionMetrics:
                 pending.append(curve)
                 continue
             if match not in completed or len(completed[match]["points"]) < len(curve["points"]):
+                record = next(row for row in sessions if str(row.get("id")) == match)
+                reconcile(curve, self._data["months"], record)
                 completed[match] = curve
             changed = True
 
         if changed:
+            self.balance = periods(self._data["months"], self.sample.time if self.sample else time.time())
             self._data["pending"] = pending
             self._data["completed"] = dict(list(completed.items())[-MAX_CURVES:])
             self._schedule_save()

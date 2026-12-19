@@ -40,6 +40,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             coordinator, entry, "last_status_at", "Wallbox Letzter Statusabruf",
             lambda coordinator: coordinator.last_status_at, device_class=SensorDeviceClass.TIMESTAMP,
         ),
+        *_balance_sensors(coordinator, entry),
         KebaHistorySensor(coordinator.history, entry),
         KebaSessionMetricsSensor(coordinator, entry),
         KebaLiveSessionEnergy(coordinator, entry),
@@ -96,6 +97,83 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
             if isinstance(line, dict) and line.get("socketPhase") == phase_name:
                 return line
         return {}
+
+
+def _balance_sensors(coordinator, entry):
+    """Expose the same estimates as the dashboard for automations and history."""
+    for key, name, unit, kind in (
+        ("pv_w", "PV-Ladeleistung", "W", SensorDeviceClass.POWER),
+        ("grid_w", "Netz-Ladeleistung", "W", SensorDeviceClass.POWER),
+        ("pv_percent", "PV-Anteil", "%", None),
+    ):
+        yield KebaBalanceValue(coordinator, entry, "live", key, name, unit, kind)
+    for period, label in (("session", "Sitzung"), ("month", "Monat"), ("year", "Jahr")):
+        for key, name in (
+            ("pv_kwh", "PV-Energie"), ("grid_kwh", "Netzenergie"),
+            ("unknown_kwh", "Energie ohne Zuordnung"),
+        ):
+            yield KebaBalanceValue(
+                coordinator, entry, period, key, f"{name} {label}", "kWh", SensorDeviceClass.ENERGY
+            )
+        yield KebaBalanceValue(
+            coordinator, entry, period, "benefit_eur", f"PV-Mehrertrag {label}",
+            "EUR", SensorDeviceClass.MONETARY,
+        )
+    yield KebaBalanceSensor(coordinator, entry)
+
+
+class KebaBalanceValue(BaseSensor):
+    def __init__(self, coordinator, entry, period, key, name, unit, kind):
+        super().__init__(coordinator, entry)
+        self._period = period
+        self._key = key
+        self._attr_unique_id = f"{entry.entry_id}_balance_{period}_{key}"
+        self._attr_name = f"Wallbox {name}"
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_class = kind
+        self._attr_suggested_display_precision = {"W": 0, "%": 1, "EUR": 2, "kWh": 3}[unit]
+        if period == "live":
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self):
+        metrics = self.coordinator.metrics
+        if self._period == "live":
+            return metrics.sample.live[self._key] if metrics.sample else None
+        if self._period == "session":
+            return (metrics.session or {}).get(self._key)
+        balance = metrics.balance
+        return balance[f"{self._period}s"][balance[self._period]][self._key]
+
+
+class KebaBalanceSensor(BaseSensor):
+    _attr_name = "Wallbox Energiebilanz"
+    _attr_icon = "mdi:solar-power"
+    _unrecorded_attributes = frozenset({"months", "years", "session"})
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_energy_balance"
+
+    @property
+    def native_value(self):
+        sample = self.coordinator.metrics.sample
+        if sample is None or not sample.source:
+            return "Hauptzähler auswählen"
+        if sample.grid is None:
+            return "Netzwert fehlt oder ist veraltet"
+        if sample.meter is None or sample.pv is None:
+            return "KEBA-Messwert fehlt"
+        return "Erfassung aktiv" if self.wb.get("sessionActive") else "Bereit"
+
+    @property
+    def extra_state_attributes(self):
+        metrics = self.coordinator.metrics
+        sample = metrics.sample
+        return {
+            **metrics.balance, "session": metrics.session,
+            "dkv_ct": sample.dkv if sample else None, "feed_ct": sample.feed if sample else None,
+        }
 
 
 class KebaHistorySensor(BaseSensor):

@@ -10,6 +10,9 @@ views:
           - type: custom:keba-energy-flow
             entities:
               power: sensor.wallbox_leistung
+              pv_power: sensor.wallbox_pv_ladeleistung
+              grid_power: sensor.wallbox_netz_ladeleistung
+              pv_percent: sensor.wallbox_pv_anteil
               control: sensor.wallbox_ladesteuerung
               session: binary_sensor.ladesitzung_aktiv
               session_energy: sensor.wallbox_energie_der_laufenden_sitzung
@@ -154,3 +157,10 @@ views:
           - sensor.wallbox_spannung_l1
           - sensor.wallbox_spannung_l2
           - sensor.wallbox_spannung_l3
+  - title: Energiebilanz
+    path: keba-bilanz
+    icon: mdi:solar-power
+    type: panel
+    cards:
+      - type: custom:keba-balance
+        entity: sensor.wallbox_energiebilanz

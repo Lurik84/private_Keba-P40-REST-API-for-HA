@@ -217,6 +217,9 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.status_latency_ms = round((time.monotonic() - started) * 1_000)
 
         wallbox = wallboxes[0]
+        # Sample the HA meter together with KEBA, before optional REST requests.
+        sampled_at = int(time.time())
+        sample = self.metrics.snapshot(wallbox, self.entry.options, sampled_at)
         session_active = wallbox.get("sessionActive")
         active = session_active is True or (
             session_active is None and wallbox.get("state") in ("CHARGING", "SUSPENDED")
@@ -252,6 +255,8 @@ class KebaCoordinator(DataUpdateCoordinator):
             self._paused_charge = None
         self.metrics.observe(
             wallbox, configs, self.requested_phases,
+            now=sampled_at, sample=sample,
+            interrupted=not self.last_update_success,
             poll_interval=self.poll_settings[CONF_ACTIVE_INTERVAL],
         )
         self.last_status_at = dt_util.utcnow()

@@ -4,9 +4,72 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.5.0 – PV-Ladung und DKV-Mehrertrag
+
+[Pre-Release v0.5.0](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.5.0) · [Test-Branch v5-test](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/v5-test)
+
+Wie viel der Ladung stammt aus eigenem PV-Überschuss? Welchen Mehrertrag bringt diese Energie gegenüber der normalen Einspeisung? Version 0.5.0 schätzt beides aus den vorhandenen Messwerten. Die Auswertung läuft in Home Assistant, auch bei geschlossenem Dashboard. Sie verwendet die regulären Statusabrufe und sendet keine zusätzlichen Befehle an die Wallbox. Die automatische Überschussregelung bleibt ein eigener Entwicklungsschritt.
+
+![Energiebilanz im Browser mit simulierten Monatswerten](dashboards/keba-p40-bilanz.png)
+
+### Einrichten
+
+1. Sichere die HA-Testinstanz. Wähle in HACS bei diesem Fork **v0.5.0** aus. Blende bei Bedarf Vorabversionen ein. Alternativ ersetze den vollständigen Ordner `custom_components/keba_p40` durch den gleichnamigen Ordner aus dem Release-Archiv.
+2. Starte Home Assistant neu. Lade anschließend das Dashboard im Browser neu. Der Fork und das Original verwenden beide `keba_p40` und können innerhalb einer HA-Instanz nur nacheinander installiert werden.
+3. Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Bereits zugeordnete Sensoren bleiben erhalten. Scrolle zu den Energiesensoren und Tarifen.
+4. Wähle beim **Hauptzähler am Netzanschluss** die saldierte Momentanleistung in W oder kW. Liefert der Zähler bei Netzbezug einen negativen Wert, deaktiviere **Hauptzähler meldet Netzbezug positiv**. PV-Wirkleistung und EMMA-Hausleistung ergänzen die Grafik.
+5. Trage die **DKV-Rückvergütung** und die **Einspeisevergütung** in **Cent pro kWh** ein. Für 0,30 €/kWh gibst du **30** ein. Die Einspeisevergütung ist mit **8** vorbelegt. Prüfe deinen Vertrag. Die DKV-Eingabe bleibt anfangs leer. Ohne DKV-Preis erfasst HA weiterhin die Energie. Ein eingetragener Preis gilt für alle Ladungen dieser Box, unabhängig von der RFID-Karte.
+6. Speichere die Einstellungen. Die Auswertung übernimmt sie beim nächsten regulären Wallbox-Abruf. Änderungen am Tarif wirken ab dem ersten Messpunkt mit dem neuen Preis. Bereits verbuchte Energie behält ihren Preis. Zeiträume ohne Preis werden nicht nachträglich bewertet.
+
+### Wo finde ich die Werte?
+
+| Ansicht | Inhalt |
+| --- | --- |
+| **Laden** | Aktuelle PV- und Netzladeleistung, PV-Anteil, farbiger Balken und Auswertung der laufenden Sitzung |
+| **Ladevorgänge** | Klicke den Balken einer seit dem Update erfassten Sitzung an. Die Details zeigen PV-kWh, Netz-kWh, nicht zugeordnete Energie und den geschätzten Mehrertrag. |
+| **Energiebilanz** | Wähle Monat oder Jahr und den gewünschten Zeitraum. Die Ansicht zeigt die Energieaufteilung, DKV-Vergütung für den PV-Anteil, entgangene Einspeisevergütung, Mehrertrag und verwendete Tarife. |
+| **Geräteseite** | 16 neue Sensoren für Dashboard, eigene Ansichten und Automationen |
+
+Die Sensoren **PV-Ladeleistung**, **Netz-Ladeleistung** und **PV-Anteil** liefern Livewerte. Für **Sitzung**, **Monat** und **Jahr** gibt es jeweils **PV-Energie**, **Netzenergie**, **Energie ohne Zuordnung** und **PV-Mehrertrag**. Die Attribute von **Wallbox Energiebilanz** enthalten die aktuelle Sitzung, bis zu 24 erfasste Monatsberichte und die Jahresberichte. Die Integration ermittelt die Entitäts-IDs über die HA-Registrierung. Eigene Raum- und Gerätepräfixe können bleiben.
+
+### Rechenweg und Grenzen
+
+Die Berechnung setzt einen gemeinsamen saldierenden Hauptzähler mit zwei parallelen Abgängen voraus. Ein Abgang versorgt die KEBA, der andere den Hauszweig mit Huawei EMMA und PV. Der Hausverbrauch hat Vorrang. Der Hausspeicher und weitere Erzeuger dürfen keinen Strom zum gemeinsamen Abzweig liefern, der sonst fälschlich als PV-Ladung zählen könnte.
+
+Bei positivem Netzbezug ist der Netzanteil der Ladung der kleinere Wert aus gesamtem Netzbezug und Wallbox-Leistung. Der Rest gilt als PV-Ladung. Während der Einspeisung stammt die gesamte Wallbox-Leistung rechnerisch aus PV.
+
+| KEBA | Hauptzähler | PV-Ladung | Netzladung | PV-Anteil |
+| ---: | ---: | ---: | ---: | ---: |
+| 3.000 W | −500 W | 3.000 W | 0 W | 100 % |
+| 3.000 W | +1.000 W | 2.000 W | 1.000 W | 66,7 % |
+| 3.000 W | +4.000 W | 0 W | 3.000 W | 0 % |
+| 0 W | +500 W | 0 W | 0 W | – |
+
+**Beispiel für den Mehrertrag** · 10 kWh PV-Ladung × (30 − 8) ct/kWh = **2,20 €**. Der DKV-Anteil beträgt 3,00 €, die entgangene Einspeisung 0,80 €. Die Rechnung setzt voraus, dass dieser Überschuss sonst eingespeist worden wäre. Netzladung bleibt beim PV-Mehrertrag außen vor. Die tatsächliche DKV-Abrechnung ist maßgeblich.
+
+- **Messprinzip.** HA verteilt die Differenz zweier KEBA-Zählerstände in mWh anhand der gemessenen Leistungen an beiden Intervallenden. Es gilt das Verhältnis der summierten PV-Leistungen zur summierten Ladeleistung. Der zeitliche Versatz der Sensoren und schnelle Leistungswechsel begrenzen die Genauigkeit. Die Live-Aufteilung wird mit dem Wallbox-Status aktualisiert. Der Hauptzähler in der Grafik kann bereits einen neueren Wert zeigen.
+- **Messlücken.** Ein Hauptzählerwert älter als 90 Sekunden, ein ausgefallener Statusabruf, ein Neustart oder ein Wechsel der Messquelle kann ein Intervall unbrauchbar machen. Messbare Differenzen ohne verlässliche Aufteilung werden als **Nicht zugeordnet** geführt. Solche kWh erhalten keine PV-Gutschrift. Bei unvollständiger Zuordnung bleibt der Prozentwert für den Zeitraum offen. Bei 0 W gibt es keinen laufenden Prozentwert.
+- **Sitzungsende.** Sobald die KEBA eine abgeschlossene Sitzung mit passender Zeit und Energie liefert, ergänzt HA einen fehlenden Rest als nicht zugeordnet. Dazu kann die Energie vor dem ersten erkannten Messpunkt gehören. Bei einem widersprüchlichen Zählerstand erscheint ein Warnhinweis. Vor dem Update abgeschlossene Sitzungen erhalten keine nachträgliche PV-Schätzung.
+- **Zeit und Speicherung.** Die HA-Zeitzone bestimmt die Kalendergrenzen. Ein gültiges Intervall über Mitternacht am Monatswechsel wird zeitanteilig aufgeteilt. Messlücken werden dem Monat der Wiederaufnahme zugerechnet, ein Rest aus der KEBA-Historie dem ersten erfassten Sitzungsmonat. Monats- und Jahressummen bleiben unabhängig von den zehn lokal gespeicherten Ladekurven erhalten. Die Speicherung erfolgt mit den Kurven in HA. Bei einem abrupten Stromausfall können die letzten rund zwei Minuten fehlen.
+
+### Tests für Version 0.5
+
+Die Tests verwenden simulierte Messwerte. Für den Test an der eigenen Wallbox vergleiche zuerst die Richtung des Hauptzählers bei Nacht und bei PV-Einspeisung. Prüfe anschließend bei einer DKV-Ladung, ob **PV + Netz + nicht zugeordnet** nach dem Abschluss ungefähr die KEBA-Sitzungsenergie ergibt. Vergleiche den Mehrertrag mit dem obigen Rechenweg.
+
+Für die automatisierten Tests nutze eine getrennte Python-Umgebung mit Home Assistant Core. Die beiden HA-Tests starten eine temporäre Instanz auf dem lokalen Rechner mit simulierter Wallbox. Sie benötigen die freien lokalen Ports 8147 bzw. 8138. Der Browser-Test benötigt Playwright und Chromium.
+
+```bash
+python -m unittest discover -s tests -v
+PYTHONPATH=. python tests/ha_smoke.py
+PYTHONPATH=. python tests/ha_controls.py
+python tests/dashboard_smoke.py
+```
+
+Der letzte Test prüft die Dashboard-Karten auf vier Bildschirmbreiten. Der Screenshot oben zeigt die ausgelieferte Bilanzkarte mit Beispieldaten.
+
 ## Version 0.4.5 – Stabilere Ladesteuerung und Sitzungsdaten
 
-**Aktualisieren** · Installiere den Teststand in deiner HA-Testumgebung, starte Home Assistant neu und lade das Dashboard im Browser neu. Bestehende Entitäts-IDs und die Zuordnung der drei Energiesensoren bleiben erhalten. Die PV- und Netzanteile einer Ladung sowie die DKV-Vergütung werden noch nicht berechnet.
+**Aktualisieren** · Installiere den Teststand in deiner HA-Testumgebung, starte Home Assistant neu und lade das Dashboard im Browser neu. Bestehende Entitäts-IDs und die Zuordnung der drei Energiesensoren bleiben erhalten.
 
 - **Phasenwechsel.** Lehnt die KEBA den Befehl ausdrücklich ab, bricht die Sequenz vor dem Erhöhen des Stroms ab. Das gilt auch bei HTTP 200 mit `acceptStatus: REJECTED`. Ein bereits abgesenktes Stromlimit bleibt bestehen. Bei erfolgreicher, auch leerer REST-Antwort gilt weiter die Wartezeit von höchstens 30 Sekunden nach dem Befehl. Zwei passende Messungen können sie verkürzen.
 - **Leerlauf.** Im Normalfall genügt eine Statusabfrage alle 120 Sekunden. Fehlen nach einem Abruf Stromlimit oder PV-Status, versucht HA beim nächsten Leerlaufabruf gezielt, den fehlenden Wert nachzuladen. Bei erneutem Fehler wartet der automatische Leerlaufversuch mindestens 30 Minuten. Eine Bedienaktion oder ein Sitzungswechsel kann die Daten früher aktualisieren. Das Anheben der lokalen Profilgrenzen allein benötigt keinen REST-Aufruf.
@@ -169,7 +232,7 @@ Das Dashboard ordnet die Entitäten anhand der festen Integrations-IDs in der HA
 
 Dashboard, Sitzungsberechnung und Sensoranzeige wurden in Home Assistant Core mit simulierten KEBA-Daten getestet. Die Verfügbarkeit der Sitzungs- und RFID-Felder auf einer DKV-gebundenen P40 Pro bestätigt erst der Gerätetest.
 
-Seit Version 0.4.3 lassen sich externe Leistungssensoren für das Dashboard auswählen. Die Aufteilung der Ladeenergie nach Stromquelle und die Tarife sind für einen späteren Stand vorgesehen.
+Seit Version 0.4.3 lassen sich externe Leistungssensoren für das Dashboard auswählen. Version 0.5.0 ergänzt die Zuordnung der Ladeenergie und die Tarife.
 
 ## Version 0.2 testen
 

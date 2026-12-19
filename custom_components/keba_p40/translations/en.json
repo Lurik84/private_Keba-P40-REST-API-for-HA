@@ -2,7 +2,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Charging limits, polling, RFID and energy sensors",
+        "title": "Charging limits, polling, RFID, energy sensors and tariffs",
         "data": {
           "enable_22_kw": "Enable three-phase 22 kW",
           "enable_20_a_single_phase": "Enable single-phase 20 A",
@@ -15,7 +15,9 @@
           "pv_power_entity": "PV active power",
           "grid_power_entity": "Main grid meter (instantaneous power)",
           "emma_power_entity": "Huawei EMMA home power",
-          "grid_import_positive": "Grid import is positive"
+          "grid_import_positive": "Grid import is positive",
+          "dkv_ct_per_kwh": "DKV reimbursement",
+          "feed_in_ct_per_kwh": "Feed-in tariff"
         },
         "data_description": {
           "rfid_aliases": "Enter one card per line, for example A1B2C3D4 = Company car.",
@@ -26,14 +28,17 @@
           "pv_power_entity": "Select a power sensor in W or kW.",
           "grid_power_entity": "Select the signed power sensor at the main meter.",
           "emma_power_entity": "Select the house power sensor on the EMMA branch excluding the wallbox.",
-          "grid_import_positive": "Turn this off when your grid meter reports import as negative."
+          "grid_import_positive": "Turn this off when your grid meter reports import as negative.",
+          "dkv_ct_per_kwh": "Cents per kWh for all sessions at this wallbox. Leave empty to turn off pricing. New rates apply from the next measurement.",
+          "feed_in_ct_per_kwh": "Lost revenue per kWh of solar power used locally, in cents. Check the default of 8 ct/kWh."
         }
       }
     },
     "error": {
       "integration_not_loaded": "The integration is not loaded.",
       "limit_update_failed": "The charging limit could not be applied.",
-      "invalid_rfid_aliases": "Enter a unique RFID code and a display name on each line in the format CODE = Name."
+      "invalid_rfid_aliases": "Enter a unique RFID code and a display name on each line in the format CODE = Name.",
+      "invalid_rate": "Enter a valid rate in cents per kWh."
     }
   },
   "config": {

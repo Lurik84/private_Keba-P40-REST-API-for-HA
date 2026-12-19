@@ -1,3 +1,5 @@
+from math import isfinite
+
 import voluptuous as vol
 import aiohttp
 
@@ -7,6 +9,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     EntitySelector, EntitySelectorConfig, TextSelector, TextSelectorConfig, TextSelectorType,
+    NumberSelector, NumberSelectorConfig, NumberSelectorMode,
 )
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -14,12 +17,16 @@ from .api import KebaApi
 from .const import (
     CONF_DEFAULT_RFID, CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, CONF_PORT, CONF_RFID_ALIASES,
     CONF_GRID_IMPORT_POSITIVE, DEFAULT_PORT, DOMAIN, ENERGY_POWER_ENTITIES, NETWORK_OPTIONS,
+    CONF_DKV_RATE, CONF_FEED_IN_RATE, DEFAULT_FEED_IN_RATE,
 )
 
 
 _PORT_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 _POWER_SENSOR = EntitySelector(EntitySelectorConfig(domain="sensor"))
+_TARIFF = NumberSelector(NumberSelectorConfig(
+    min=0, step=0.001, mode=NumberSelectorMode.BOX, unit_of_measurement="ct/kWh",
+))
 
 
 def _parse_card_aliases(text):
@@ -101,6 +108,10 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
         values = options if user_input is None else user_input
         aliases_text = "\n".join(f"{code} = {name}" for code, name in options.get(CONF_RFID_ALIASES, {}).items())
         if user_input is not None:
+            for key in (CONF_DKV_RATE, CONF_FEED_IN_RATE):
+                if key in user_input and not isfinite(user_input[key]):
+                    errors[key] = "invalid_rate"
+        if user_input is not None and not errors:
             aliases_text = user_input.get(CONF_RFID_ALIASES, "")
             coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
             try:
@@ -133,11 +144,14 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                         # A cleared selector is omitted by the frontend.
                         other_options = {
                             key: value for key, value in options.items()
-                            if key not in ENERGY_POWER_ENTITIES
+                            if key not in (*ENERGY_POWER_ENTITIES, CONF_DKV_RATE)
                         }
                         energy_options = {
                             key: user_input[key] for key in ENERGY_POWER_ENTITIES if user_input.get(key)
                         }
+                        for key in (CONF_DKV_RATE, CONF_FEED_IN_RATE):
+                            if key in user_input:
+                                energy_options[key] = round(user_input[key], 3)
                         return self.async_create_entry(
                             title="", data={
                                 **other_options, **limits, **poll_settings, **energy_options,
@@ -167,6 +181,10 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_GRID_IMPORT_POSITIVE, default=values.get(CONF_GRID_IMPORT_POSITIVE, True)
             ): bool,
+            vol.Optional(CONF_DKV_RATE): _TARIFF,
+            vol.Required(
+                CONF_FEED_IN_RATE, default=values.get(CONF_FEED_IN_RATE, DEFAULT_FEED_IN_RATE)
+            ): _TARIFF,
         })
         return self.async_show_form(
             step_id="init",

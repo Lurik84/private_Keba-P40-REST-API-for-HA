@@ -144,6 +144,15 @@ cardTemplate.innerHTML = `
     .map[data-layout=compact] .branch { grid-template-rows: 1fr; }
     .map[data-layout=compact] .meter { width: 100%; }
     .context { margin: 10px 0 0; display: grid; gap: 4px; }
+    .allocation { margin-top: 16px; }
+    .split-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
+    .split-labels strong { font-size: .92rem; font-variant-numeric: tabular-nums; }
+    .split-labels strong::before {
+      content: ""; display: inline-block; width: 9px; height: 9px;
+      margin-right: 6px; border-radius: 50%; background: var(--solar);
+    }
+    .split-labels strong:last-child::before { background: var(--grid); }
+    .allocation-track { margin-top: 7px; height: 8px; border-radius: 8px; background: var(--line); }
     .controls {
       margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px;
     }
@@ -254,6 +263,13 @@ cardTemplate.innerHTML = `
         </section>
       </div>
     </div>
+    <div class="allocation">
+      <div class="split-labels">
+        <strong data-text="pv_power"></strong>
+        <strong data-text="grid_power"></strong>
+      </div>
+      <div class="allocation-track" aria-hidden="true"></div>
+    </div>
     <p class="context subtle" data-text="sources"></p>
     <div class="controls">
       <div class="main-controls">
@@ -296,6 +312,7 @@ class KebaEnergyFlow extends HTMLElement {
     this.selects = [...root.querySelectorAll("[data-choice]")];
     this.forms = [...root.querySelectorAll("[data-number]")];
     this.message = root.querySelector(".message");
+    this.allocation = root.querySelector(".allocation-track");
 
     const layouts = [...root.querySelectorAll("button[data-layout]")];
     for (const button of layouts) {
@@ -395,12 +412,19 @@ class KebaEnergyFlow extends HTMLElement {
     const grid = gridReading === null ? null : gridReading * (sources.grid_import_positive === false ? -1 : 1);
     const house = powerInWatts(this.ha.states[sources.house]);
     const wallbox = powerInWatts(this.entity("power"));
+    const share = Number(this.entity("pv_percent")?.state);
+    const percent = Number.isFinite(share) && share >= 0 && share <= 100 ? share : null;
+    this.allocation.style.background = percent === null ? "" :
+      `linear-gradient(90deg, var(--solar) ${percent}%, var(--grid) ${percent}%)`;
     // At the split, grid import equals the combined net draw of the two branches.
     const houseBranch = grid === null || wallbox === null ? null : grid - wallbox;
     const sourceNote = (source, value, label) => !source ? "Sensor auswählen" : value === null ? "Kein Leistungswert" : label;
     const gridLabel = grid > 0 ? "Netzbezug" : grid < 0 ? "Netzeinspeisung" : "Ausgeglichen";
     const status = this.entityText("control");
     const labels = {
+      pv_power: `PV-Ladung ${formatPower(powerInWatts(this.entity("pv_power")))}` +
+        (percent === null ? "" : ` · ${decimal.format(percent)} %`),
+      grid_power: `Netzladung ${formatPower(powerInWatts(this.entity("grid_power")))}`,
       control: status === "–" ? "Wallbox-Status nicht verfügbar" : status,
       pv: formatPower(pv),
       pv_note: sourceNote(sources.pv, pv, "Wirkleistung"),
