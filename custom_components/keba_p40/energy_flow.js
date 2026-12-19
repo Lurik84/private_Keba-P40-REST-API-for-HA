@@ -307,6 +307,9 @@ class KebaEnergyFlow extends HTMLElement {
     for (const form of this.forms) {
       const input = form.querySelector("input");
       input.addEventListener("input", () => { input.dataset.edited = "true"; });
+      input.addEventListener("blur", () => {
+        if (!input.dataset.edited) this.renderValues();
+      });
       form.addEventListener("submit", event => {
         event.preventDefault();
         const value = input.valueAsNumber;
@@ -325,11 +328,20 @@ class KebaEnergyFlow extends HTMLElement {
 
   setConfig(config) {
     this.config = config;
+    this.watched = [
+      ...Object.values(config.entities || {}),
+      config.sources?.pv, config.sources?.grid, config.sources?.house,
+    ].filter(Boolean);
+    this.lastValues = null;
     this.renderValues();
   }
 
   set hass(hass) {
+    // Keep the latest HA connection, but skip DOM work for unrelated sensors.
     this.ha = hass;
+    if (!this.watched) return;
+    if (this.lastValues && this.watched.every((id, i) => this.lastValues[i] === hass.states[id])) return;
+    this.lastValues = this.watched.map(id => hass.states[id]);
     this.renderValues();
   }
 

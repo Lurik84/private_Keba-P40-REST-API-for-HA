@@ -40,6 +40,10 @@ class KebaSessionChart extends HTMLElement {
     this._resize.disconnect();
   }
 
+  connectedCallback() {
+    if (this.canvas) this._resize.observe(this.canvas);
+  }
+
   getCardSize() {
     return this.config?.view === "completed" ? 7 : 6;
   }
@@ -73,6 +77,12 @@ class KebaSessionChart extends HTMLElement {
     const card = node("ha-card", null, this.shadowRoot);
     const completed = this.config?.view === "completed";
     node("h2", completed ? "Energie je Ladevorgang" : "Laufende Sitzung", card);
+    const source = completed ? this.history : this.metrics;
+    if (!source || ["unknown", "unavailable"].includes(source.state)) {
+      node("p", completed ? "Die Ladehistorie ist derzeit nicht verfügbar." :
+        "Der Sitzungsstatus ist derzeit nicht verfügbar.", card);
+      return;
+    }
     const attributes = this.history?.attributes ?? {};
     const metrics = this.metrics?.attributes ?? {};
     let curve;
@@ -105,7 +115,6 @@ class KebaSessionChart extends HTMLElement {
       curve = metrics.completed_curves?.[String(session.id)];
     } else {
       curve = metrics.active_curve;
-      session = attributes.active_session;
       if (!curve && this.metrics?.state !== "Laufend") {
         node("p", "Gerade läuft kein Ladevorgang.", card);
         return;

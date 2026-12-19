@@ -3,7 +3,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .session_metrics import measurement
+from .session_metrics import CHARGING_THRESHOLD_KW, power_kw
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -50,7 +50,8 @@ class KebaPlugSensor(BaseBinarySensor):
 
     @property
     def is_on(self):
-        return self.wb.get("vehiclePlugged", False)
+        value = self.wb.get("vehiclePlugged")
+        return value if isinstance(value, bool) else None
 
 
 class KebaWallboxFlag(BaseBinarySensor):
@@ -77,10 +78,9 @@ class KebaChargingSensor(BaseBinarySensor):
 
     @property
     def is_on(self):
-        meter = self.wb.get("meter")
-        power = measurement(meter.get("totalActivePower")) if isinstance(meter, dict) else None
+        power = power_kw(self.wb)
         if power is not None:
-            return power >= 100_000
+            return power >= CHARGING_THRESHOLD_KW
         state = self.wb.get("state")
         return state == "CHARGING" if state is not None else None
 

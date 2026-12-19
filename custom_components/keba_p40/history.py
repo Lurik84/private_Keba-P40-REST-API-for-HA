@@ -92,6 +92,7 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, wallbox_coordinator):
         super().__init__(
             hass, _LOGGER, name="keba_p40_ladehistorie",
+            config_entry=wallbox_coordinator.entry,
             update_interval=timedelta(hours=6),
         )
         self.wallbox_coordinator = wallbox_coordinator
@@ -216,7 +217,7 @@ class KebaHistoryCoordinator(DataUpdateCoordinator):
                 name = str(card.get("name") or "").strip()
                 registered[token] = {
                     "source": "wallbox",
-                    "name": name if name and name != token else None,
+                    "name": name if name and token.casefold() not in name.casefold() else None,
                     "status": card.get("status"),
                 }
         self._registered_cards = registered

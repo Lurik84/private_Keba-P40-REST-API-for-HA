@@ -2,7 +2,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Ladegrenzen, Abfragen und RFID-Kartennamen",
+        "title": "Ladegrenzen, Abfragen, RFID und Energiesensoren",
         "data": {
           "enable_22_kw": "22 kW dreiphasig aktivieren",
           "enable_20_a_single_phase": "20 A einphasig aktivieren",

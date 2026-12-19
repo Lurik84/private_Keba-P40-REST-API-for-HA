@@ -2,7 +2,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Charging limits, polling and RFID card names",
+        "title": "Charging limits, polling, RFID and energy sensors",
         "data": {
           "enable_22_kw": "Enable three-phase 22 kW",
           "enable_20_a_single_phase": "Enable single-phase 20 A",

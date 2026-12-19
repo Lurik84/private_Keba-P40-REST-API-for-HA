@@ -56,7 +56,9 @@ class KebaApi:
         )
         try:
             async with asyncio.timeout(self.timeout):
-                async with self.session.post(self.base_url + path, ssl=False, **request) as response:
+                async with self.session.post(
+                    self.base_url + path, ssl=False, allow_redirects=False, **request
+                ) as response:
                     if response.status == 401 and not refresh:
                         raise ConfigEntryAuthFailed("KEBA-Zugangsdaten wurden abgelehnt")
                     if response.status not in (200, 201):
@@ -79,14 +81,14 @@ class KebaApi:
                     self._refresh_token = None
             return await self._authenticate()
 
-    async def async_read_json(self, path, *, params=None, timeout=None):
+    async def async_read_json(self, path, *, params=None):
         """Bound reads and retry only a confirmed authentication rejection."""
         token = await self.async_get_token()
         for retry in (False, True):
             try:
-                async with asyncio.timeout(self.timeout if timeout is None else timeout):
+                async with asyncio.timeout(self.timeout):
                     async with self.session.get(
-                        self.base_url + path, params=params, ssl=False,
+                        self.base_url + path, params=params, ssl=False, allow_redirects=False,
                         headers={"Authorization": f"Bearer {token}"},
                     ) as response:
                         if response.status == 200:
@@ -100,7 +102,7 @@ class KebaApi:
                 raise UpdateFailed(f"KEBA {path}: Abfrage fehlgeschlagen") from err
             token = await self.async_get_token(rejected=token)
 
-    async def async_write(self, method, path, *, payload=None, params=None, timeout=None, check=True):
+    async def async_write(self, method, path, *, payload=None, params=None, request_timeout=None):
         """Send a setting or command once and report a definite rejection."""
         try:
             token = await self.async_get_token()
@@ -110,15 +112,20 @@ class KebaApi:
                 extra["json"] = payload
             if params is not None:
                 extra["params"] = params
-            async with asyncio.timeout(self.timeout if timeout is None else timeout):
+            async with asyncio.timeout(self.timeout if request_timeout is None else request_timeout):
                 async with request(
-                    self.base_url + path, ssl=False,
+                    self.base_url + path, ssl=False, allow_redirects=False,
                     headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                     **extra,
                 ) as response:
+                    if response.status == 401 and token == self._access_token:
+                        # Sign in on the next request, never replay a command.
+                        self._access_token = self._refresh_token = None
                     if response.status not in (200, 201, 204):
                         raise HomeAssistantError(f"KEBA {path}: HTTP {response.status}")
-                    if check and response.status != 204:
+                    if response.status != 204:
+                        # A missing status is valid. An explicit rejection also
+                        # matters for phase-toggle, even with HTTP 200.
                         data = await response.json(content_type=None)
                         status = data.get("acceptStatus") if isinstance(data, dict) else None
                         if status and status != "ACCEPTED":

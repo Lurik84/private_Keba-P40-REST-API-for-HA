@@ -10,7 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .session_metrics import measurement, phase_currents
+from .session_metrics import measurement, meter_lines, phase_currents, power_kw
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -92,8 +92,7 @@ class BaseSensor(CoordinatorEntity, SensorEntity):
 
     def _get_line_data(self, phase_name: str) -> dict:
         """Hilfsfunktion, um die Daten einer bestimmten Phase (L1, L2, L3) zu extrahieren."""
-        lines = self.meter.get("lines") or []
-        for line in lines:
+        for line in meter_lines(self.wb):
             if isinstance(line, dict) and line.get("socketPhase") == phase_name:
                 return line
         return {}
@@ -133,7 +132,10 @@ class KebaSessionMetricsSensor(BaseSensor):
 
     @property
     def native_value(self):
-        return "Laufend" if self.coordinator.wallbox.get("sessionActive") else "Bereit"
+        active = self.coordinator.wallbox.get("sessionActive")
+        if not isinstance(active, bool):
+            return None
+        return "Laufend" if active else "Bereit"
 
     @property
     def extra_state_attributes(self):
@@ -166,8 +168,8 @@ class KebaOfferedCurrentSensor(BaseSensor):
 
     @property
     def native_value(self):
-        current = self.meter.get("currentOffered")
-        return current / 1_000 if isinstance(current, (int, float)) else None
+        current = measurement(self.meter.get("currentOffered"))
+        return current / 1_000 if current is not None else None
 
 
 class KebaDiagnosticsSensor(BaseSensor):
@@ -380,10 +382,7 @@ class KebaPowerSensor(BaseSensor):
 
     @property
     def native_value(self):
-        value = measurement(self.meter.get("totalActivePower"))
-        if value is not None:
-            return value / 1_000_000
-        return 0 if self.wb.get("state") == "SUSPENDED" else None
+        return power_kw(self.wb)
 
 
 class KebaEnergySensor(BaseSensor):
@@ -411,7 +410,7 @@ class KebaTempSensor(BaseSensor):
 
     @property
     def native_value(self):
-        value = self.meter.get("temperature")
+        value = measurement(self.meter.get("temperature"))
         if value is None:
             return None
         return value / 100
@@ -433,7 +432,7 @@ class KebaVoltageL1Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L1")
-        return line.get("voltage")
+        return measurement(line.get("voltage"))
 
 
 class KebaVoltageL2Sensor(BaseSensor):
@@ -448,7 +447,7 @@ class KebaVoltageL2Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L2")
-        return line.get("voltage")
+        return measurement(line.get("voltage"))
 
 
 class KebaVoltageL3Sensor(BaseSensor):
@@ -463,7 +462,7 @@ class KebaVoltageL3Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L3")
-        return line.get("voltage")
+        return measurement(line.get("voltage"))
 
 
 # ==============================================================================
@@ -482,7 +481,7 @@ class KebaCurrentL1Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L1")
-        value = line.get("current")
+        value = measurement(line.get("current"))
         return (value / 1000) if value is not None else None
 
 
@@ -498,7 +497,7 @@ class KebaCurrentL2Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L2")
-        value = line.get("current")
+        value = measurement(line.get("current"))
         return (value / 1000) if value is not None else None
 
 
@@ -514,5 +513,5 @@ class KebaCurrentL3Sensor(BaseSensor):
     @property
     def native_value(self):
         line = self._get_line_data("L3")
-        value = line.get("current")
+        value = measurement(line.get("current"))
         return (value / 1000) if value is not None else None

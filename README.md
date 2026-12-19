@@ -4,6 +4,27 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.4.5 – Stabilere Ladesteuerung und Sitzungsdaten
+
+**Aktualisieren** · Installiere den Teststand in deiner HA-Testumgebung, starte Home Assistant neu und lade das Dashboard im Browser neu. Bestehende Entitäts-IDs und die Zuordnung der drei Energiesensoren bleiben erhalten. Die PV- und Netzanteile einer Ladung sowie die DKV-Vergütung werden noch nicht berechnet.
+
+- **Phasenwechsel.** Lehnt die KEBA den Befehl ausdrücklich ab, bricht die Sequenz vor dem Erhöhen des Stroms ab. Das gilt auch bei HTTP 200 mit `acceptStatus: REJECTED`. Ein bereits abgesenktes Stromlimit bleibt bestehen. Bei erfolgreicher, auch leerer REST-Antwort gilt weiter die Wartezeit von höchstens 30 Sekunden nach dem Befehl. Zwei passende Messungen können sie verkürzen.
+- **Leerlauf.** Im Normalfall genügt eine Statusabfrage alle 120 Sekunden. Fehlen nach einem Abruf Stromlimit oder PV-Status, versucht HA beim nächsten Leerlaufabruf gezielt, den fehlenden Wert nachzuladen. Bei erneutem Fehler wartet der automatische Leerlaufversuch mindestens 30 Minuten. Eine Bedienaktion oder ein Sitzungswechsel kann die Daten früher aktualisieren. Das Anheben der lokalen Profilgrenzen allein benötigt keinen REST-Aufruf.
+- **Ladekurve.** Auch ein aktives Abfrageintervall von 120 Sekunden ergibt eine durchgehende Kurve. Längere Ausfälle bleiben als Lücke sichtbar. Bei `SUSPENDED` ohne Leistungswert zählt die Auswertung eine Pause. HA speichert Änderungen an der Kurve nach etwa zwei Minuten lokal zwischen, auch wenn fortlaufend neue Messpunkte eintreffen.
+- **Dashboard.** Die Energieflusskarte reagiert auf Änderungen ihrer eigenen Entitäten. Die Sitzungskarte zeigt bei fehlenden Statusdaten die Unterbrechung an. Ungültige einzelne Strom-, Spannungs- oder Temperaturwerte bleiben unbekannt. Die übrigen Messwerte bleiben nutzbar.
+- **RFID und Anmeldung.** Enthält der von der KEBA gelieferte Kartenname den vollständigen Kartencode, wird der Name ausgeblendet. Nach HTTP 401 bei einem Schreibbefehl erfolgt beim nächsten Zugriff eine neue Anmeldung. Der abgelehnte Befehl wird nicht automatisch wiederholt.
+
+### Kurztest an der P40 Pro
+
+1. Prüfe nach dem Neustart das Wattfeld. Bei drei Phasen und 16.000 mA ergibt sich ohne gespeichertes Wattbudget ein Wert von **11.040 W**. Die gemessene Leistung kann im Leerlauf **0 W** betragen.
+2. Wähle **PV-Laden** und gib die Ladung wie gewohnt über DKV frei. Teste in einer offenen Sitzung **3.000 W → 11.000 W → 3.000 W**. Erwartet werden **1 × 13 A → 3 × 16 A → 1 × 13 A**. Vergleiche unter Last bei jedem Schritt die Stromwerte L1 bis L3.
+3. Drücke **Pausieren** und anschließend **Fortsetzen**. Prüfe, ob dieselbe Sitzung offen bleibt und das vorherige Stromlimit zurückkehrt.
+4. Kontrolliere nach dem Ende die Sitzung unter **Ladevorgänge**. Vergleiche die kWh mit der KEBA und prüfe die gekürzte RFID-Anzeige.
+
+### Automatische Tests
+
+Die Tests in [tests/test_keba.py](tests/test_keba.py) laufen ohne Wallbox. Führe im Projektverzeichnis in einer separaten Python-Umgebung mit Home Assistant Core den Befehl `python -m unittest discover -s tests -v` aus. Getestet mit Python 3.13 und Home Assistant Core 2026.1.3. Für die HA- und Browserprüfung wurden KEBA-Antworten und Energiesensoren simuliert. Der Gerätetest dieser Version steht noch aus.
+
 ## Version 0.4.4 – Energiefluss mit getrennten Abgängen
 
 Im Dashboard unter **Laden** verzweigt **Energiefluss** hinter dem Hauptzähler in zwei getrennte Abgänge. Der **Huawei-EMMA-Hauszweig** gruppiert PV, Hausverbrauch und Hausspeicher. Die **KEBA-Wallbox** hat einen eigenen Abgang mit Ladeleistung, Phasen und Sitzungsenergie. Die Leitungen zeigen die Richtung des Netzflusses, des rechnerischen EMMA-Zweigs und der Wallbox-Leistung. Der Hausspeicher ist im EMMA-Zweig als Anlage eingezeichnet. **Kompakt** zeigt dieselben Messwerte ohne Leitungen.
@@ -91,7 +112,7 @@ Unter **Ladevorgänge** gibt es jetzt ein kWh-Balkendiagramm aus der KEBA-Histor
 
 Unter **Laden → Laufende Sitzung** siehst du die Energie seit Aufzeichnungsbeginn, die geschätzte Lade- und Pausendauer, den Durchschnitt während des Ladens und den höchsten erfassten Leistungswert. Die Kurve zeigt **gemessene Leistung**, **nominales Stromlimit in kW** sowie **erkannte Änderungen der aktiven Phasen**. Das nominale Limit errechnet sich bei 230 V aus der gewählten Phasenzahl und dem gemeldeten Stromlimit. Bei einer Aufzeichnung, die mitten in der Sitzung beginnt, beziehen sich die Messwerte auf den erfassten Abschnitt.
 
-Die Auswertung verwendet die vorhandenen Wallbox-Statusabfragen. Sie benötigt keine zusätzlichen KEBA-REST-Aufrufe. Die aktive Ladung wird anhand des gemessenen Ladeleistung ab 0,1 kW geschätzt. Messlücken über 90 Sekunden zählen weder als Lade- noch als Pausendauer. Der höchste Wert stammt aus den erfassten Messpunkten. Die aufgezeichneten Kurven bleiben über einen Neustart erhalten. Lokal werden bis zu zehn zugeordnete abgeschlossene Sitzungen aufbewahrt.
+Die Auswertung verwendet die vorhandenen Wallbox-Statusabfragen. Sie benötigt keine zusätzlichen KEBA-REST-Aufrufe. Eine gemessene Ladeleistung ab 0,1 kW zählt als aktive Ladung. Seit Version 0.4.5 gilt als Grenze für eine Messlücke der größere Wert aus 90 Sekunden und dem 1,5-Fachen des aktiven Abfrageintervalls. Bei einem Intervall von 120 Sekunden beträgt die Grenze also 180 Sekunden. Größere Lücken zählen weder als Lade- noch als Pausendauer. Der höchste Wert stammt aus den erfassten Messpunkten. Die aufgezeichneten Kurven bleiben über einen Neustart erhalten. Lokal werden bis zu zehn zugeordnete abgeschlossene Sitzungen aufbewahrt.
 
 Für die Aktualisierung den vollständigen Ordner `custom_components/keba_p40` ersetzen, HA neu starten und das Dashboard im Browser neu laden. Die integrierte Diagrammkarte wird mitgeliefert und braucht keine weitere HACS-Karte.
 
@@ -148,7 +169,7 @@ Das Dashboard ordnet die Entitäten anhand der festen Integrations-IDs in der HA
 
 Dashboard, Sitzungsberechnung und Sensoranzeige wurden in Home Assistant Core mit simulierten KEBA-Daten getestet. Die Verfügbarkeit der Sitzungs- und RFID-Felder auf einer DKV-gebundenen P40 Pro bestätigt erst der Gerätetest.
 
-Überschuss-/Netzaufteilung, externe Zähler und Stromtarife sind für einen späteren Stand vorgesehen.
+Seit Version 0.4.3 lassen sich externe Leistungssensoren für das Dashboard auswählen. Die Aufteilung der Ladeenergie nach Stromquelle und die Tarife sind für einen späteren Stand vorgesehen.
 
 ## Version 0.2 testen
 
@@ -170,7 +191,7 @@ Die Entität **Wallbox Ladeleistungsgrenze** nimmt je nach dreiphasigem Profil e
 - Unter **1.380 W** setzt die Integration das Stromlimit auf **0 mA**.
 - Bei **16 A einphasig** liegt der Wechsel auf drei Phasen bei **4.140 W**. Bei **20 A einphasig** vergleicht die Integration die verfügbaren Stufen beider Modi. Bei gleicher Leistung bleibt sie bei der aktuellen Phasenzahl.
 - Die Umrechnung verwendet **230 V Nennspannung** und **500-mA-Schritte pro Phase**. Für die tatsächlich gemessene Ladeleistung gibt es den Sensor **Wallbox Leistung** in kW.
-- Beim Wechsel auf eine Phase senkt die Integration das Stromlimit bei Bedarf zuerst auf **6.000 mA**. Beim Wechsel auf drei Phasen senkt sie bei Bedarf auf den Zielstrom. Nach dem Absenken wartet sie 10 Sekunden, bevor sie den Phasenwechsel anfordert. Eine bestehende 0-mA-Pause bleibt bis zum Setzen des Zielstroms bestehen. Nach erfolgreicher REST-Antwort wartet sie 30 Sekunden, bevor sie eine nötige Stromerhöhung vornimmt. Die P40 pausiert beim Umschalten kurz und setzt eine freigegebene Ladung selbstständig fort. Die Wartezeit gibt der Box Zeit zum Umschalten. Falls die Box trotz erfolgreicher Antwort auf der bisherigen Phasenzahl bleibt, kann die tatsächliche Ladeleistung vom Budget abweichen.
+- Beim Wechsel auf eine Phase senkt die Integration das Stromlimit bei Bedarf zuerst auf **6.000 mA**. Beim Wechsel auf drei Phasen senkt sie bei Bedarf auf den Zielstrom. Nach dem Absenken wartet sie 10 Sekunden, bevor sie den Phasenwechsel anfordert. Eine bestehende 0-mA-Pause bleibt bis zum Setzen des Zielstroms bestehen. Nach erfolgreicher REST-Antwort wartet sie bis zu 30 Sekunden, bevor sie eine nötige Stromerhöhung vornimmt. Zwei übereinstimmende Messungen unter Last können die Wartezeit verkürzen. Die P40 pausiert beim Umschalten kurz und setzt eine freigegebene Ladung selbstständig fort. Die Wartezeit gibt der Box Zeit zum Umschalten. Falls die Box trotz erfolgreicher Antwort auf der bisherigen Phasenzahl bleibt, kann die tatsächliche Ladeleistung vom Budget abweichen.
 - **Wallbox Phasenauswahl** zeigt die zuletzt angeforderte Auswahl für manuelle und automatische Wechsel. Nach einem Neustart dient die gemeldete Phasenzahl als Ausgangswert. Die Attribute `gemeldete_phasen` und `phase_used` zeigen die Rückmeldung der Wallbox. An **Wallbox Strom L1**, **L2** und **L3** siehst du während einer Ladung, auf welchen Phasen tatsächlich Strom fließt.
 - **Wallbox Ladesteuerung** zeigt während der Wartezeit „Strom abgesenkt – Phasenwechsel folgt“ oder „Schaltet auf 1 Phase um“ bzw. „Schaltet auf 3 Phasen um“. Danach zeigt der Sensor wieder den Ladezustand der Box. Messwerte und der gemeldete Phasenwert aktualisieren sich, sobald neue Daten vorliegen.
 - Die Watt-Entität zeigt das angeforderte Wattbudget oder die nominale Leistung des gewählten Phasenmodus. Nach einem Neustart, nach einer manuellen Phasenwahl und nach einer manuellen Stromänderung berechnet sich die Anzeige aus dem bekannten Stromlimit und der Phasenzahl. Bei einer per Integration ausgelösten Ladepause zeigt sie **0 W**, sobald die Box das Stromlimit akzeptiert. Meldet die Box `SUSPENDED` und es wurde kein Budget gesetzt, zeigt sie ebenfalls 0 W. Ein vorhandenes positives Budget bleibt bei einer extern ausgelösten Pause sichtbar. Die tatsächlich gemessene Leistung steht weiterhin im Leistungssensor.
@@ -213,14 +234,14 @@ Bei einer **DKV-gebundenen Wallbox** erfolgt die Freigabe weiterhin per RFID-Kar
 
 ## REST-API
 
-Hier noch die Basic Infos was passiert, falls jemand mehr Infos benötigt.....
+Die lokale API-Dokumentation findest du unter `https://<WALLBOX-IP>:8443/docs`. Ersetze den Platzhalter durch die Adresse deiner KEBA und passe bei Bedarf den Port an. Verwende die direkte Adresse der Wallbox. Der Client folgt keinen HTTP-Weiterleitungen.
 
-Die Beschreibung der REST API ist auf jeder Wallbox selbst über folgenden Link zu erreichen:
-  - https://192.168.XXX.XXX:8443/docs#/V2_WALLBOX/post_v2_wallboxes
+| Zweck | Aufruf |
+| --- | --- |
+| Anmelden | `POST /v2/jwt/login` |
+| Zugriffstoken bei Bedarf erneuern | `POST /v2/jwt/refresh` |
+| Zustand und Messwerte abrufen | `GET /v2/wallboxes` mit `Authorization: Bearer <ZUGRIFFSTOKEN>` |
 
+Für die Erneuerung berücksichtigt der Client die vom Gerät gemeldete Gültigkeit. Falls die Angabe fehlt und das Token keine lesbare Ablaufzeit enthält, geht er von 15 Minuten aus.
 
-Befehl zur Abfrage des Tokens. Er ist immer nur 15minuten Gültig!
-  - curl -X POST "https://192.168.XXX.XXX:8443/v2/jwt/login" -k -H "Content-Type: application/json" -d "{\"username\":\"admin\", \"password\":\"PASSWORT\"}"
-
-Hier der genutzte GET Befehl zur Abfrag der Werte von der Wallbox:
-  - curl -X GET "https://192.168.XXX.XXX/v2/wallboxes" -k -H "Authorization: Bearer <TOKEN_AUS_VORNGEGANGENER_ABFRAGE>
+**Verbindungssicherheit** · Die lokale HTTPS-Verbindung prüft das Zertifikat der Wallbox derzeit nicht. Nutze die Integration nur in einem vertrauenswürdigen Testnetz. Behandle Passwörter, Zugriffstoken und vollständige RFID-Codes vertraulich.

@@ -41,13 +41,14 @@ from .const import (
 )
 from .dashboard import async_register_dashboard, async_register_dashboard_assets
 from .history import KebaHistoryCoordinator
-from .session_metrics import KebaSessionMetrics, phase_currents
+from .session_metrics import KebaSessionMetrics, current_from_configs, phase_currents
 from .rfid import async_register_actions
 from .migrations import async_run_migrations
 
 PHASE_SWITCH_TIMEOUT = 30
 CURRENT_SETTLE_SECONDS = 10
 PHASE_SWITCH_SETTLE_SECONDS = 30
+IDLE_RETRY_SECONDS = 1800
 PLATFORMS = ["sensor", "binary_sensor", "select", "number", "button", "switch"]
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,7 +91,10 @@ def charging_target(
 
 async def async_setup(hass: HomeAssistant, config: dict):
     async_register_actions(hass)
-    await async_register_dashboard_assets(hass)
+    try:
+        await async_register_dashboard_assets(hass)
+    except Exception:
+        _LOGGER.exception("KEBA-Dashboard-Karten konnten nicht registriert werden")
     return True
 
 
@@ -143,6 +147,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.api = KebaApi(async_get_clientsession(hass), entry.data, self.poll_settings[CONF_REST_TIMEOUT])
         self._details_requested = True
         self._last_details_read = 0
+        self._idle_retry_at: dict[str, float] = {}
         self._polling_active = False
         self.last_status_at = None
         self.status_latency_ms = None
@@ -191,6 +196,15 @@ class KebaCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Optionale KEBA-Abfrage fehlgeschlagen: %s", err)
             return {}
 
+    def _track_detail_result(self, key, success):
+        """Retry just the missing detail at the next idle poll, then back off."""
+        if success:
+            self._idle_retry_at.pop(key, None)
+        elif key not in self._idle_retry_at:
+            self._idle_retry_at[key] = 0
+        else:
+            self._idle_retry_at[key] = time.monotonic() + IDLE_RETRY_SECONDS
+
     async def _async_update_data(self):
         started = time.monotonic()
         data = await self.api.async_read_json("/v2/wallboxes")
@@ -198,9 +212,11 @@ class KebaCoordinator(DataUpdateCoordinator):
         if not isinstance(wallboxes, list):
             raise UpdateFailed("KEBA lieferte keine gültige Wallbox-Liste")
         wallboxes = [wallbox for wallbox in wallboxes if isinstance(wallbox, dict)]
+        if not wallboxes or not wallboxes[0].get("serialNumber"):
+            raise UpdateFailed("KEBA lieferte keine verfügbare Wallbox")
         self.status_latency_ms = round((time.monotonic() - started) * 1_000)
 
-        wallbox = wallboxes[0] if wallboxes else {}
+        wallbox = wallboxes[0]
         session_active = wallbox.get("sessionActive")
         active = session_active is True or (
             session_active is None and wallbox.get("state") in ("CHARGING", "SUSPENDED")
@@ -211,24 +227,33 @@ class KebaCoordinator(DataUpdateCoordinator):
         previous = self.data or {}
         configs = previous.get("configs", [])
         pv_data = previous.get("pvstatus", {})
-        details_due = active and time.monotonic() >= (
-            self._last_details_read + self.poll_settings[CONF_DETAIL_INTERVAL]
+        now = time.monotonic()
+        read_both = self._details_requested or active != self._polling_active or (
+            active and now >= self._last_details_read + self.poll_settings[CONF_DETAIL_INTERVAL]
         )
-        if wallbox and (self._details_requested or active != self._polling_active or details_due):
+        if read_both:
             self._details_requested = False
-            self._last_details_read = time.monotonic()
+            self._last_details_read = now
+        # No new timers or calls during normal idle operation.
+        retry = set() if active else {key for key, due in self._idle_retry_at.items() if now >= due}
+        if read_both or "configs" in retry:
             configs_data = await self._read_optional_json("/v2/configs/lmgmt")
-            pv_data = await self._read_optional_json("/v2/configs/lmgmt/pvstatus")
             configs = configs_data.get("configs")
             configs = (
                 [item for item in configs if isinstance(item, dict)] if isinstance(configs, list) else []
             )
+            self._track_detail_result("configs", current_from_configs(configs) is not None)
+        if read_both or "pvstatus" in retry:
+            pv_data = await self._read_optional_json("/v2/configs/lmgmt/pvstatus")
+            self._track_detail_result("pvstatus", "pvStatus" in pv_data)
         self._polling_active = active
 
-        if wallbox:
-            if session_active is False:
-                self._paused_charge = None
-            self.metrics.observe(wallbox, configs, self.requested_phases)
+        if session_active is False:
+            self._paused_charge = None
+        self.metrics.observe(
+            wallbox, configs, self.requested_phases,
+            poll_interval=self.poll_settings[CONF_ACTIVE_INTERVAL],
+        )
         self.last_status_at = dt_util.utcnow()
         return {"wallboxes": wallboxes, "configs": configs, "pvstatus": pv_data}
 
@@ -249,13 +274,7 @@ class KebaCoordinator(DataUpdateCoordinator):
 
     @property
     def max_current(self):
-        for config in (self.data or {}).get("configs") or []:
-            if config.get("key") == "max_available_current":
-                try:
-                    return int(config.get("value"))
-                except (TypeError, ValueError):
-                    return None
-        return None
+        return current_from_configs((self.data or {}).get("configs") or [])
 
     @property
     def native_pv_enabled(self):
@@ -268,9 +287,11 @@ class KebaCoordinator(DataUpdateCoordinator):
                     return str(value).lower() in ("true", "1")
         return None
 
-    def _require_ha_control(self):
+    def _require_ha_control(self, *, pause=False):
         if self.native_pv_enabled is True:
             raise HomeAssistantError("Deaktiviere das interne KEBA-PV-Laden für die HA-Ladesteuerung")
+        if not self.last_update_success or (not pause and self.max_current is None):
+            raise HomeAssistantError("Wallbox oder Stromlimit momentan nicht verfügbar")
 
     @property
     def selected_phases(self):
@@ -315,14 +336,16 @@ class KebaCoordinator(DataUpdateCoordinator):
         three = MAX_THREE_PHASE_CURRENT_MA if enable_22_kw else MAX_CURRENT_MA
 
         async with self._charging_lock:
-            if not self.native_pv_enabled and (single < self.single_phase_max or three < self.three_phase_max):
+            wrote_current = False
+            if single < self.single_phase_max or three < self.three_phase_max:
                 await self.async_refresh()
                 current = self.max_current
                 if not self.last_update_success or current is None:
                     raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
                 limit = self._phase_current_limit(self.selected_phases, single, three)
-                if current > limit:
+                if current > limit and not self.native_pv_enabled:
                     await self._write_max_current(limit)
+                    wrote_current = True
                     self.charging_power_budget = None
                 if (
                     self.charging_power_budget is not None
@@ -332,8 +355,10 @@ class KebaCoordinator(DataUpdateCoordinator):
 
             self.single_phase_max = single
             self.three_phase_max = three
-            self.async_update_listeners()
-            await self.async_refresh()
+            if wrote_current:
+                await self.async_refresh()
+            else:
+                self.async_update_listeners()
 
     def _set_charging_progress(self, progress: str | None):
         self.charging_progress = progress
@@ -360,6 +385,9 @@ class KebaCoordinator(DataUpdateCoordinator):
             return
 
         ready = self._ready_for_session
+        if ready and self.max_current is None:
+            # Wait for the regular retry before preparing an idle box.
+            return
         became_ready = ready and not self._was_ready_for_session
         self._was_ready_for_session = ready
         if became_ready and self.charging_mode is not None:
@@ -418,8 +446,6 @@ class KebaCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError("Wallbox-Daten konnten nicht gelesen werden")
         if idle_only and not self._ready_for_session:
             return
-        self._require_ha_control()
-
         current = self.max_current
         # Der letzte erfolgreiche Phasenbefehl zählt für die nächste
         # Auswahl, da phaseUsed noch den alten Modus melden kann.
@@ -427,8 +453,7 @@ class KebaCoordinator(DataUpdateCoordinator):
         phases, target_current = charging_target(
             watts, self.single_phase_max, self.three_phase_max, current_phases
         )
-        if phases is not None and current is None:
-            raise HomeAssistantError("Stromlimit konnte nicht gelesen werden")
+        self._require_ha_control(pause=target_current == 0)
 
         try:
             if target_current == 0:
@@ -516,7 +541,7 @@ class KebaCoordinator(DataUpdateCoordinator):
     async def _request_phases(self, serial: str, phases: int):
         await self.api.async_write(
             "post", f"/v2/wallboxes/{serial}/phase-toggle?numberOfPhases={phases}",
-            timeout=PHASE_SWITCH_TIMEOUT, check=False,
+            request_timeout=PHASE_SWITCH_TIMEOUT,
         )
 
     async def _wait_for_measured_phases(self, phases):
@@ -557,7 +582,7 @@ class KebaCoordinator(DataUpdateCoordinator):
     async def set_max_current(self, current: int):
         """Bediene das Stromlimit über den manuellen Regler oder Pause-Button."""
         async with self._charging_lock:
-            self._require_ha_control()
+            self._require_ha_control(pause=current == 0)
             if self.charging_mode == CHARGING_MODE_DIRECT and current != 0:
                 if current != MAX_CURRENT_MA:
                     raise HomeAssistantError("Im Direktladen beträgt das Limit 16.000 mA")
@@ -692,7 +717,7 @@ class KebaCoordinator(DataUpdateCoordinator):
     async def _start_charging(self, token_id):
         await self.api.async_write(
             "post", self._wallbox_path("start-charging"),
-            params={"id": token_id} if token_id is not None else None, timeout=20,
+            params={"id": token_id} if token_id is not None else None, request_timeout=20,
         )
         await self.async_refresh()
 

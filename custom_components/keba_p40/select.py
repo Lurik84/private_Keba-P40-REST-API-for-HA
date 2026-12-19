@@ -40,7 +40,7 @@ class KebaPhaseSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def available(self):
-        return self.coordinator.data is not None
+        return super().available and bool(self.coordinator.wallbox)
 
     @property
     def device_info(self):

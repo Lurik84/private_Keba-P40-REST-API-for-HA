@@ -149,12 +149,12 @@ class KebaDashboard(LovelaceConfig):
 
 
 async def async_register_dashboard_assets(hass):
-    if hass.http is None or LOVELACE_DATA not in hass.data:
+    if LOVELACE_DATA not in hass.data or hass.http is None:
         return
 
     scripts = {
-        "/keba-p40-session-chart.js": ("session_chart.js", "0.3.3"),
-        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.4"),
+        "/keba-p40-session-chart.js": ("session_chart.js", "0.4.5"),
+        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.4.5"),
     }
     await hass.http.async_register_static_paths([
         StaticPathConfig(url, str(Path(__file__).with_name(name)), False)

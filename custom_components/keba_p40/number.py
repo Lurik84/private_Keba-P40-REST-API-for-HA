@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from homeassistant.components.number import (
     NumberEntity,
     NumberMode,
@@ -143,12 +145,13 @@ class KebaLedBrightnessNumber(CoordinatorEntity, NumberEntity):
         await super().async_added_to_hass()
         # HMI is read once when the entity is loaded.
         config = await self.coordinator._read_optional_json("/v2/configs/hmi")
-        for item in config.get("configs") or []:
+        items = config.get("configs")
+        if not isinstance(items, list):
+            return
+        for item in items:
             if isinstance(item, dict) and item.get("key") == "hmi_light_intensity":
-                try:
+                with suppress(KeyError, ValueError, TypeError, OverflowError):
                     self._attr_native_value = int(item["value"])
-                except (KeyError, ValueError, TypeError):
-                    pass
                 break
 
     async def async_set_native_value(self, value):
