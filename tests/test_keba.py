@@ -13,6 +13,7 @@ from custom_components.keba_p40 import KebaCoordinator, charging_target
 from custom_components.keba_p40.const import CONF_ACTIVE_INTERVAL
 from custom_components.keba_p40.select import KebaPhaseSelect
 from custom_components.keba_p40.sensor import (
+    KebaChargingControlSensor,
     KebaCurrentL1Sensor,
     KebaSessionMetricsSensor,
     KebaTempSensor,
@@ -104,6 +105,34 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
     async def poll(self):
         self.calls.clear()
         await self.coordinator._async_refresh(scheduled=True)
+
+    async def test_session_history_only_for_observed_connection(self):
+        control = KebaChargingControlSensor(self.coordinator, self.entry)
+        self.box.update(vehiclePlugged=True, meter={"totalActivePower": 0})
+        await self.poll()
+        self.assertIsNone(control.extra_state_attributes["sitzung_beendet"])
+        for plugged, active, ended in (
+            (False, False, False),
+            (True, False, False),
+            (True, True, False),
+            (True, None, False),
+            (True, False, True),
+            (True, True, False),
+            (True, False, True),
+            (False, False, False),
+            (True, False, False),
+        ):
+            self.box.update(vehiclePlugged=plugged, sessionActive=active)
+            await self.poll()
+            self.assertIs(control.extra_state_attributes["sitzung_beendet"], ended)
+        self.assertEqual(self.calls, ["/v2/wallboxes"])
+
+    async def test_start_requires_rfid_even_when_called_directly(self):
+        self.coordinator.api.async_write = AsyncMock()
+        for value in (None, "", "   ", 123):
+            with self.assertRaises(HomeAssistantError):
+                await self.coordinator.start_charging(token_id=value)
+        self.coordinator.api.async_write.assert_not_awaited()
 
     async def test_only_failed_details_are_retried_while_idle(self):
         key = "/v2/configs/lmgmt"

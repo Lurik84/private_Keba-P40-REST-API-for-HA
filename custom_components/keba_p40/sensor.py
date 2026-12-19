@@ -381,6 +381,17 @@ class KebaChargingControlSensor(BaseSensor):
         return self.coordinator.last_update_success and bool(self.wb)
 
     @property
+    def extra_state_attributes(self):
+        return {
+            "sitzung_beendet": (
+                self.coordinator.connection_had_session
+                and self.wb.get("vehiclePlugged") is True
+                and self.wb.get("sessionActive") is False
+            ),
+            "vorgang": self.coordinator.charging_progress,
+        }
+
+    @property
     def native_value(self):
         progress = self.coordinator.charging_progress
         if progress is not None:

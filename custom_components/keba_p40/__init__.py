@@ -158,6 +158,8 @@ class KebaCoordinator(DataUpdateCoordinator):
         self.charging_power_budget = None
         self.requested_phases = None
         self.charging_progress = None
+        # None nach Neustart: Ein bereits gestecktes Auto könnte zuvor geladen haben.
+        self.connection_had_session: bool | None = None
         self.history = KebaHistoryCoordinator(hass, self)
         self.metrics = KebaSessionMetrics(hass, entry.entry_id)
         self.single_phase_max = (
@@ -224,6 +226,12 @@ class KebaCoordinator(DataUpdateCoordinator):
         active = session_active is True or (
             session_active is None and wallbox.get("state") in ("CHARGING", "SUSPENDED")
         )
+        # Bei geschlossenem Dashboard weiter beobachten. Eine beendete
+        # Sitzung gilt nur bis zum nächsten beobachteten Abstecken.
+        if wallbox.get("vehiclePlugged") is False:
+            self.connection_had_session = False
+        elif active and wallbox.get("vehiclePlugged") is True:
+            self.connection_had_session = True
         interval_key = CONF_ACTIVE_INTERVAL if active else CONF_IDLE_INTERVAL
         self.update_interval = timedelta(seconds=self.poll_settings[interval_key])
 
@@ -715,14 +723,16 @@ class KebaCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError("Keine Wallbox gefunden")
         return f"/v2/wallboxes/{serial}/{command}"
 
-    async def start_charging(self, *, token_id=None):
+    async def start_charging(self, *, token_id):
         async with self._charging_lock:
             await self._start_charging(token_id)
 
     async def _start_charging(self, token_id):
+        if not isinstance(token_id, str) or not token_id.strip():
+            raise HomeAssistantError("Zum Starten ist ein RFID-Code erforderlich")
         await self.api.async_write(
             "post", self._wallbox_path("start-charging"),
-            params={"id": token_id} if token_id is not None else None, request_timeout=20,
+            params={"id": token_id.strip()}, request_timeout=20,
         )
         await self.async_refresh()
 

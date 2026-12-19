@@ -14,6 +14,9 @@ views:
               grid_power: sensor.wallbox_netz_ladeleistung
               pv_percent: sensor.wallbox_pv_anteil
               control: sensor.wallbox_ladesteuerung
+              plug: binary_sensor.fahrzeug_verbunden
+              charging: binary_sensor.wallbox_ladt
+              state: sensor.wallbox_status
               session: binary_sensor.ladesitzung_aktiv
               session_energy: sensor.wallbox_energie_der_laufenden_sitzung
               phases: sensor.wallbox_aktive_ladephasen
@@ -28,7 +31,6 @@ views:
               phase: select.wallbox_phasen
               pause: button.laden_pausieren
               resume: button.laden_fortsetzen
-              start: button.laden_starten
               stop: button.laden_stoppen
               rfid_card: select.rfid_testkarte
               rfid_start: button.laden_starten_mit_rfid_test

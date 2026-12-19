@@ -9,7 +9,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     async_add_entities([
-        KebaStartChargingButton(coordinator, entry),
         KebaRfidStartButton(coordinator, entry),
         KebaStopChargingButton(coordinator, entry),
         KebaPauseChargingButton(coordinator, entry),
@@ -43,19 +42,6 @@ class BaseKebaButton(CoordinatorEntity, ButtonEntity):
             "manufacturer": "KEBA",
             "model": "KeContact P40",
         }
-
-
-class KebaStartChargingButton(BaseKebaButton):
-
-    _attr_name = "Laden starten"
-
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.entry_id}_start_charging"
-
-    async def async_press(self):
-        if self.serial:
-            await self.coordinator.start_charging()
 
 
 class KebaStopChargingButton(BaseKebaButton):

@@ -4,6 +4,63 @@
 
 Vielen Dank an **CCAndyG** für die ursprüngliche KEBA-P40-Integration. Dieser Fork baut auf seiner Arbeit auf. [Originalprojekt von CCAndyG](https://github.com/CCAndyG/Keba-P40-REST-API-for-HA)
 
+## Version 0.5.1 – Fahrzeugstatus, Energiefluss und Hausspeicher
+
+[Pre-Release v0.5.1](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.5.1) · [Test-Branch v5-test](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/v5-test) · [Änderungen seit 0.5.0](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/compare/v0.5.0...v0.5.1)
+
+Im automatisch angelegten Dashboard unter **Laden** zeigen Fahrzeug und Ladekabel, ob ein Auto angeschlossen ist. Die Überschrift unterscheidet den Steckerstatus, die offene Ladesitzung und den tatsächlichen Stromfluss. Daneben steht die momentan gemessene Leistung der KEBA. Die Ladegrenze lässt sich weiterhin getrennt einstellen.
+
+![Animierte Vorschau der Energieflusskarte mit simulierten Werten](dashboards/keba-p40-energiefluss-051.gif)
+
+Im Beispiel produziert die PV-Anlage **8,1 kW**. Das Haus verbraucht **850 W**, der Hausspeicher nimmt **1,25 kW** auf. Damit fließen **6 kW** vom EMMA-Zweig zum Abzweig. Davon gehen **4,14 kW** ins Auto und **1,86 kW** über den Hauptzähler ins Netz.
+
+- **Energiefluss** zeigt den Hauptzähler vor den beiden parallelen Abgängen. Der Hauszweig umfasst PV, Huawei EMMA und Hausspeicher. Die KEBA hat eine eigene Leitung. Bewegte Striche zeigen die Richtung. Der Hauszweig ergibt sich rechnerisch aus Netzbezug minus Wallboxleistung, wobei Einspeisung negativ zählt. Bei höchstens 50 W je Leitung ruht die Animation. Die Karte berücksichtigt die Einstellung „Bewegung reduzieren“ des Endgeräts. Wenn Home Assistant über `sun.sun` den Sonnenuntergang meldet, erscheint die Nachtszene.
+- **Kompakt** zeigt Fahrzeugstatus, Leistung, PV-/Netzaufteilung und Bedienelemente. Die große Szene, Hauswerte und Sitzungsdetails entfallen in dieser Ansicht. Die separate Sitzungskurve bleibt unter der Karte erhalten.
+
+[Alle Bedienelemente](dashboards/keba-p40-haus.png) · [Ladepause auf dem Smartphone](dashboards/keba-p40-pause-mobil.png) · [Leerer Parkplatz](dashboards/keba-p40-parkplatz.png) · [Kompaktansicht](dashboards/keba-p40-kurz.png)
+
+### Installation und Speicher einrichten
+
+1. Sichere die HA-Testinstanz. Wähle in HACS für diesen Fork die Vorabversion **v0.5.1** oder ersetze den vollständigen Ordner `custom_components/keba_p40` aus dem Release-Archiv. Starte HA neu und lade den Browser bzw. die Companion App vollständig neu. Die Grafik benötigt keine zusätzliche Karte und kein manuelles YAML.
+2. Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Scrolle unter die Auswahl für PV, Hauptzähler und Huawei EMMA. Die bisherigen Zuordnungen bleiben beim Update erhalten.
+3. Wähle die vorhandenen Home-Assistant-Sensoren für den **Hausspeicher** aus und speichere. Alle drei Felder sind optional. Bereits ein einzelner Sensor blendet den Speicher ein.
+
+| Feld | Passender HA-Messwert |
+| --- | --- |
+| Hausspeicher – Ladestand | 0 bis 100 % des stationären Speichers |
+| Hausspeicher – Ladeleistung | Leistung in den Speicher in W oder kW |
+| Hausspeicher – Entladeleistung | Leistung aus dem Speicher in W oder kW |
+
+Verwende für die beiden Richtungen **getrennte Leistungssensoren**. Die Karte zeigt die Beträge an, auch bei negativ gemeldeter Entladeleistung. Ein einzelner vorzeichenbehafteter Leistungswert muss vorab in HA auf zwei Richtungen aufgeteilt werden. Fehlende oder ungültige Messwerte erscheinen als „–“. Ohne konfigurierte Speicherwerte entfällt die Speicheranzeige.
+
+Die drei Speicherwerte dienen ausschließlich der Anzeige. Die PV-/Netzbilanz, die DKV-Berechnung und die Ladevorgaben bleiben unverändert. **Es gibt keine automatische Freigabe bei 90 % Speicherstand.** Die Grafik nutzt die vorhandenen HA-Zustände und löst keine weiteren REST-Abfragen an der KEBA aus.
+
+### Was zeigt die Karte beim Laden?
+
+| Anzeige | Bedeutung |
+| --- | --- |
+| Kein Fahrzeug verbunden | Die KEBA meldet einen getrennten Stecker. Der Parkplatz ist leer. |
+| Noch nicht gestartet | Nach erkanntem Einstecken wurde bisher keine offene Sitzung beobachtet. |
+| Sitzung gestartet | Die Sitzung ist offen. Die KEBA meldet noch keine aktive Ladung. |
+| Laden läuft | „Wallbox lädt“ ist aktiv. Dafür gilt eine gemessene Leistung ab 100 W, bei fehlendem Messwert der KEBA-Status `CHARGING`. |
+| Laden pausiert | Die KEBA meldet `SUSPENDED`. Das Fahrzeug bleibt sichtbar. |
+| Laden gestoppt | Eine beobachtete Sitzung wurde beendet. Das Auto ist weiterhin angeschlossen. Der Beendigungsgrund ist unbekannt. |
+| Keine offene Sitzung | Das Auto war beim HA-Start bereits verbunden. Der vorherige Verlauf ist unbekannt. |
+
+Während der Phasenumschaltung erscheint der aktuelle Schritt. Bei fehlender Verbindung zur KEBA meldet die Karte den Ausfall. In der großen Ansicht bleiben Sitzungsenergie, aktive Phasen und angebotener Strom sichtbar, sofern die Box Werte liefert.
+
+Die Unterscheidung zwischen „gestoppt“ und „noch nicht gestartet“ gilt vom letzten beobachteten Abstecken bis zum nächsten. Sie funktioniert auch bei geschlossenem Dashboard. Ein Neustart der Integration setzt die Beobachtung zurück. Sehr kurze Wechsel zwischen zwei Statusabrufen können unbemerkt bleiben. Standardmäßig erkennt die Integration Änderungen im Leerlauf innerhalb von **120 Sekunden**, bei offener Sitzung innerhalb von **15 Sekunden**. Beide Intervalle sind konfigurierbar.
+
+### DKV und RFID
+
+**Der normale Button „Laden starten“ entfällt.** Die Integration entfernt seine alte Entität beim Update für die jeweilige Wallbox. Prüfe eigene Dashboards und Automationen, die diese Entität verwendet haben. Die Admin-Aktion `keba_p40.start_charging` verlangt jetzt einen nicht leeren Wert im Feld `rfid_tag`. Ein Aufruf ohne Code wird vor dem Senden abgewiesen.
+
+Wähle im Dashboard eine **RFID-Karte** und drücke **RFID-Start (Test)**. Die Auswahl allein löst keinen Start aus. Alternativ lässt sich eine bekannte Standardkarte in den Optionen hinterlegen. Bei gemeldetem getrenntem Stecker oder bereits offener Sitzung ist der RFID-Start auf der Karte deaktiviert. Die Freigabe und Abrechnung hängen weiterhin von Wallbox, Firmware und DKV ab. **Pausieren**, **Fortsetzen** und **Laden stoppen** bleiben erhalten. Fortsetzen setzt eine passende offene Sitzung voraus.
+
+### Test der Vorabversion
+
+Die Abbildungen zeigen die ausgelieferte Karte mit simulierten Messwerten. Prüfe am Gerät zuerst das Einstecken und die Freigabe per Karte. Vergleiche beim Laden Leistung und Stromrichtung mit deinen HA-Sensoren. Pausiere, setze die Sitzung fort und beende sie. Prüfe den Übergang von „Laden gestoppt“ zum leeren Parkplatz nach dem Abstecken. Die Anleitung für die automatisierten Tests folgt unter [Tests für Version 0.5](#tests-für-version-05).
+
 ## Version 0.5.0 – PV-Ladung und DKV-Mehrertrag
 
 [Pre-Release v0.5.0](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/releases/tag/v0.5.0) · [Test-Branch v5-test](https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/v5-test)
@@ -14,7 +71,7 @@ Wie viel der Ladung stammt aus eigenem PV-Überschuss? Welchen Mehrertrag bringt
 
 ### Einrichten
 
-1. Sichere die HA-Testinstanz. Wähle in HACS bei diesem Fork **v0.5.0** aus. Blende bei Bedarf Vorabversionen ein. Alternativ ersetze den vollständigen Ordner `custom_components/keba_p40` durch den gleichnamigen Ordner aus dem Release-Archiv.
+1. Sichere die HA-Testinstanz. Wähle in HACS bei diesem Fork **v0.5.1** aus. Blende bei Bedarf Vorabversionen ein. Alternativ ersetze den vollständigen Ordner `custom_components/keba_p40` durch den gleichnamigen Ordner aus dem Release-Archiv.
 2. Starte Home Assistant neu. Lade anschließend das Dashboard im Browser neu. Der Fork und das Original verwenden beide `keba_p40` und können innerhalb einer HA-Instanz nur nacheinander installiert werden.
 3. Öffne **Einstellungen → Geräte & Dienste → KEBA P40 → Konfigurieren**. Bereits zugeordnete Sensoren bleiben erhalten. Scrolle zu den Energiesensoren und Tarifen.
 4. Wähle beim **Hauptzähler am Netzanschluss** die saldierte Momentanleistung in W oder kW. Liefert der Zähler bei Netzbezug einen negativen Wert, deaktiviere **Hauptzähler meldet Netzbezug positiv**. PV-Wirkleistung und EMMA-Hausleistung ergänzen die Grafik.
@@ -56,16 +113,17 @@ Bei positivem Netzbezug ist der Netzanteil der Ladung der kleinere Wert aus gesa
 
 Die Tests verwenden simulierte Messwerte. Für den Test an der eigenen Wallbox vergleiche zuerst die Richtung des Hauptzählers bei Nacht und bei PV-Einspeisung. Prüfe anschließend bei einer DKV-Ladung, ob **PV + Netz + nicht zugeordnet** nach dem Abschluss ungefähr die KEBA-Sitzungsenergie ergibt. Vergleiche den Mehrertrag mit dem obigen Rechenweg.
 
-Für die automatisierten Tests nutze eine getrennte Python-Umgebung mit Home Assistant Core. Die beiden HA-Tests starten eine temporäre Instanz auf dem lokalen Rechner mit simulierter Wallbox. Sie benötigen die freien lokalen Ports 8147 bzw. 8138. Der Browser-Test benötigt Playwright und Chromium.
+Für die automatisierten Tests nutze eine getrennte Python-Umgebung mit Home Assistant Core. Die beiden HA-Tests starten eine temporäre Instanz auf dem lokalen Rechner mit simulierter Wallbox. Sie benötigen die freien lokalen Ports 8147 bzw. 8138. Die Browser-Tests benötigen Playwright, Chromium und PyYAML.
 
 ```bash
 python -m unittest discover -s tests -v
 PYTHONPATH=. python tests/ha_smoke.py
 PYTHONPATH=. python tests/ha_controls.py
 python tests/dashboard_smoke.py
+python tests/flow_smoke.py
 ```
 
-Der letzte Test prüft die Dashboard-Karten auf vier Bildschirmbreiten. Der Screenshot oben zeigt die ausgelieferte Bilanzkarte mit Beispieldaten.
+Beide Browser-Tests prüfen die ausgelieferten Karten auf jeweils vier Bildschirmbreiten. Der zweite Test simuliert auch das Ein- und Ausstecken, verschiedene Sitzungszustände, Speicherflüsse, Nachtansicht, reduzierte Bewegung und die manuelle RFID-Auswahl.
 
 ## Version 0.4.5 – Stabilere Ladesteuerung und Sitzungsdaten
 

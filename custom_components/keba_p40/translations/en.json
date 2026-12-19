@@ -15,6 +15,9 @@
           "pv_power_entity": "PV active power",
           "grid_power_entity": "Main grid meter (instantaneous power)",
           "emma_power_entity": "Huawei EMMA home power",
+          "battery_soc_entity": "Home battery – state of charge (%)",
+          "battery_charge_entity": "Home battery – charge power",
+          "battery_discharge_entity": "Home battery – discharge power",
           "grid_import_positive": "Grid import is positive",
           "dkv_ct_per_kwh": "DKV reimbursement",
           "feed_in_ct_per_kwh": "Feed-in tariff"
@@ -28,6 +31,9 @@
           "pv_power_entity": "Select a power sensor in W or kW.",
           "grid_power_entity": "Select the signed power sensor at the main meter.",
           "emma_power_entity": "Select the house power sensor on the EMMA branch excluding the wallbox.",
+          "battery_soc_entity": "Optional state of charge from 0 to 100% for the dashboard.",
+          "battery_charge_entity": "Dedicated sensor for power going into storage in W or kW.",
+          "battery_discharge_entity": "Dedicated sensor for power coming out of storage in W or kW.",
           "grid_import_positive": "Turn this off when your grid meter reports import as negative.",
           "dkv_ct_per_kwh": "Cents per kWh for all sessions at this wallbox. Leave empty to turn off pricing. New rates apply from the next measurement.",
           "feed_in_ct_per_kwh": "Lost revenue per kWh of solar power used locally, in cents. Check the default of 8 ct/kWh."

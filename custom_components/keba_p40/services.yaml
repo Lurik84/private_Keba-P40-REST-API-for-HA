@@ -15,7 +15,8 @@ start_charging:
     device_id: *device_id
     rfid_tag:
       name: RFID-Code
-      description: Optionaler RFID-Code für diesen Teststart.
+      required: true
+      description: RFID-Code für den manuellen Teststart.
       selector:
         text:
           type: password

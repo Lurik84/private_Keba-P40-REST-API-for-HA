@@ -30,6 +30,7 @@ class Reply:
 
 class Wallbox:
     sessions_fail = False
+    plugged = True
     session_active = True
     history_requests = 0
     commands = []
@@ -67,7 +68,7 @@ class Wallbox:
             "serialNumber": "123",
             "phaseUsed": self.phase,
             "state": "IDLE" if self.idle else ("CHARGING" if self.current else "SUSPENDED"),
-            "vehiclePlugged": True,
+            "vehiclePlugged": self.plugged,
             "x2active": True,
             "permanentlyLocked": self.locked,
             "sessionActive": self.session_active,
@@ -282,6 +283,23 @@ async def main(folder):
         dashboard = hass.data[LOVELACE_DATA].dashboards[path]
         yaml = await dashboard.async_load(False)
         registry = er.async_get(hass)
+        # Upgrade: remove both forms of the obsolete start button, never another box.
+        from custom_components.keba_p40.migrations import button_unique_ids
+
+        assert hass.states.get("button.laden_starten") is None
+        old_id = f"{entry.entry_id}_start_charging"
+        assert not registry.async_get_entity_id("button", "keba_p40", old_id)
+        legacy = registry.async_get_or_create("button", "keba_p40", "keba_p40_start_charging")
+        old = registry.async_get_or_create("button", "keba_p40", old_id, config_entry=entry)
+        button_unique_ids.migrate(hass, entry)
+        assert not registry.async_get(old.entity_id)
+        assert registry.async_get(legacy.entity_id)
+        registry.async_remove(legacy.entity_id)
+        old = registry.async_get_or_create(
+            "button", "keba_p40", "keba_p40_start_charging", config_entry=entry
+        )
+        button_unique_ids.migrate(hass, entry)
+        assert not registry.async_get(old.entity_id)
         renamed = "sensor.vorgarten_keba_p40_wallbox_wallbox_ladehistorie"
         registry.async_update_entity(history_id, new_entity_id=renamed)
         await hass.async_block_till_done()
@@ -380,6 +398,15 @@ async def main(folder):
         select_id = "select.rfid_testkarte"
         rfid_button = "button.laden_starten_mit_rfid_test"
         assert hass.states.get(rfid_button).state == "unavailable"
+        import voluptuous as vol
+
+        for data in ({}, {"rfid_tag": "   "}):
+            try:
+                await hass.services.async_call("keba_p40", "start_charging", data, blocking=True)
+            except vol.Invalid:
+                pass
+            else:
+                raise AssertionError("Start without RFID must be rejected")
         options = hass.states.get(select_id).attributes["options"]
         assert any("DKV" in label for label in options)
         assert not any("1234A2D8" in label or "123456789B2F" in label for label in options)
@@ -530,6 +557,9 @@ async def main(folder):
         config = await dashboard.async_load(False)
         flow_card = config["views"][0]["cards"][0]["cards"][0]
         assert flow_card["entities"]["mode"] == mode_id
+        for key in ("plug", "session", "state", "control", "charging", "rfid_start"):
+            assert hass.states.get(flow_card["entities"][key]) is not None, key
+        assert "start" not in flow_card["entities"]
         assert flow_card["sources"]["grid"] is None
         assert flow_card["type"] == "custom:keba-energy-flow"
         assert flow_card["entities"]["power"] == "sensor.wallbox_leistung"
@@ -545,6 +575,9 @@ async def main(folder):
             pv_power_entity="sensor.huawei_pv",
             grid_power_entity="sensor.hauptzaehler",
             emma_power_entity="sensor.emma_haus",
+            battery_soc_entity="sensor.akku_prozent",
+            battery_charge_entity="sensor.akku_ein",
+            battery_discharge_entity="sensor.akku_aus",
             grid_import_positive=False,
         )
         await hass.async_block_till_done()
@@ -553,6 +586,9 @@ async def main(folder):
             "pv": "sensor.huawei_pv",
             "grid": "sensor.hauptzaehler",
             "house": "sensor.emma_haus",
+            "battery_soc": "sensor.akku_prozent",
+            "battery_charge": "sensor.akku_ein",
+            "battery_discharge": "sensor.akku_aus",
             "grid_import_positive": False,
         }
         assert path in dashboard_updates, dashboard_updates
@@ -563,11 +599,12 @@ async def main(folder):
             "sources"
         ] == configured_flow["sources"]
         await change_options(False, True)
-        assert (await dashboard.async_load(False))["views"][0]["cards"][0]["cards"][0]["sources"][
-            "grid"
-        ] is None
+        cleared = (await dashboard.async_load(False))["views"][0]["cards"][0]["cards"][0]["sources"]
+        assert all(cleared[key] is None for key in (
+            "pv", "grid", "house", "battery_soc", "battery_charge", "battery_discharge"
+        ))
         print(
-            "Drei Energie-Entitäten, Vorzeichen, Dashboard-Update, Neustart und Entfernen der Auswahl geprüft."
+            "Sechs Energie-Entitäten, Vorzeichen, Dashboard-Update, Neustart und Entfernen der Auswahl geprüft."
         )
         coordinator = hass.data["keba_p40"][entry.entry_id]
 
@@ -697,7 +734,10 @@ async def main(folder):
         await set_watts(3000)
         await press_button("laden_pausieren")
         assert hass.states.get("button.laden_fortsetzen").state != "unavailable"
+        control = "sensor.wallbox_ladesteuerung"
+        assert hass.states.get(control).attributes["sitzung_beendet"] is False
         await press_button("laden_stoppen")
+        assert hass.states.get(control).attributes["sitzung_beendet"] is True
         assert hass.states.get("button.laden_fortsetzen").state == "unavailable"
         for _ in range(50):
             if box.current == 6000:
@@ -709,6 +749,11 @@ async def main(folder):
             "Fortsetzen stellt 3000 W und exakt 13000 mA wieder her. Anderer Sitzungs-ID und Stop sperren Fortsetzen."
         )
 
+        for plugged in (False, True):
+            box.plugged = plugged
+            await coordinator.async_refresh()
+            assert hass.states.get(control).attributes["sitzung_beendet"] is False
+        print("Sitzungsende, Abstecken und erneutes Einstecken geprüft.")
         box.omit_meter_values = False
         box.config_read_error = 403
         box.status_read_error = 401

@@ -18,7 +18,6 @@ _LOGGER = logging.getLogger(__name__)
 BUTTON_PLATFORM = "button"
 
 LEGACY_BUTTON_UNIQUE_IDS = {
-    "keba_p40_start_charging": "start_charging",
     "keba_p40_stop_charging": "stop_charging",
 }
 
@@ -27,6 +26,14 @@ def migrate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Alte, globale Button-unique_ids auf eintragsspezifische umstellen."""
 
     registry = er.async_get(hass)
+
+    # Seit 0.5.1 gibt es nur noch den eigenen RFID-Start. Bei einer alten
+    # globalen ID darf der Eintrag einer anderen Wallbox nicht entfernt werden.
+    for unique_id in ("keba_p40_start_charging", f"{entry.entry_id}_start_charging"):
+        entity_id = registry.async_get_entity_id(BUTTON_PLATFORM, DOMAIN, unique_id)
+        item = registry.async_get(entity_id) if entity_id else None
+        if item and item.config_entry_id == entry.entry_id:
+            registry.async_remove(entity_id)
 
     for legacy_id, suffix in LEGACY_BUTTON_UNIQUE_IDS.items():
 

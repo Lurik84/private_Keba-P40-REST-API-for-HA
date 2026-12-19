@@ -49,7 +49,7 @@ def async_register_actions(hass):
         }
 
     async def start_charging(call):
-        await coordinator(call).start_charging(token_id=call.data.get("rfid_tag"))
+        await coordinator(call).start_charging(token_id=call.data["rfid_tag"])
 
     async def stop_charging(call):
         await coordinator(call).stop_charging()
@@ -74,7 +74,7 @@ def async_register_actions(hass):
     async_register_admin_service(
         hass, DOMAIN, "start_charging", start_charging,
         schema=_DEVICE_SCHEMA.extend({
-            vol.Optional("rfid_tag"): vol.All(str, str.strip, vol.Length(min=1)),
+            vol.Required("rfid_tag"): vol.All(str, str.strip, vol.Length(min=1)),
         }),
     )
     hass.services.async_register(DOMAIN, "stop_charging", stop_charging, schema=_DEVICE_SCHEMA)

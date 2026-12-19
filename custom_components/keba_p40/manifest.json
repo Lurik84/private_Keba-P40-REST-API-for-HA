@@ -1,7 +1,7 @@
 {
   "domain": "keba_p40",
   "name": "Keba P40 REST API",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "documentation": "https://github.com/Lurik84/private_Keba-P40-REST-API-for-HA/tree/v5-test#readme",
   "codeowners": ["@CCAndyG"],
   "iot_class": "local_polling",

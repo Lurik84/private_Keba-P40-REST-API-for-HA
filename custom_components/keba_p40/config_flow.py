@@ -16,14 +16,14 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from .api import KebaApi
 from .const import (
     CONF_DEFAULT_RFID, CONF_ENABLE_20_A_SINGLE_PHASE, CONF_ENABLE_22_KW, CONF_PORT, CONF_RFID_ALIASES,
-    CONF_GRID_IMPORT_POSITIVE, DEFAULT_PORT, DOMAIN, ENERGY_POWER_ENTITIES, NETWORK_OPTIONS,
+    CONF_GRID_IMPORT_POSITIVE, DEFAULT_PORT, DOMAIN, ENERGY_ENTITIES, NETWORK_OPTIONS,
     CONF_DKV_RATE, CONF_FEED_IN_RATE, DEFAULT_FEED_IN_RATE,
 )
 
 
 _PORT_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
-_POWER_SENSOR = EntitySelector(EntitySelectorConfig(domain="sensor"))
+_ENERGY_SENSOR = EntitySelector(EntitySelectorConfig(domain="sensor"))
 _TARIFF = NumberSelector(NumberSelectorConfig(
     min=0, step=0.001, mode=NumberSelectorMode.BOX, unit_of_measurement="ct/kWh",
 ))
@@ -144,10 +144,10 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                         # A cleared selector is omitted by the frontend.
                         other_options = {
                             key: value for key, value in options.items()
-                            if key not in (*ENERGY_POWER_ENTITIES, CONF_DKV_RATE)
+                            if key not in (*ENERGY_ENTITIES, CONF_DKV_RATE)
                         }
                         energy_options = {
-                            key: user_input[key] for key in ENERGY_POWER_ENTITIES if user_input.get(key)
+                            key: user_input[key] for key in ENERGY_ENTITIES if user_input.get(key)
                         }
                         for key in (CONF_DKV_RATE, CONF_FEED_IN_RATE):
                             if key in user_input:
@@ -177,7 +177,7 @@ class KebaPowerOptionsFlow(config_entries.OptionsFlow):
                 )
                 for key, (default, minimum, maximum) in NETWORK_OPTIONS.items()
             },
-            **{vol.Optional(key): _POWER_SENSOR for key in ENERGY_POWER_ENTITIES},
+            **{vol.Optional(key): _ENERGY_SENSOR for key in ENERGY_ENTITIES},
             vol.Required(
                 CONF_GRID_IMPORT_POSITIVE, default=values.get(CONF_GRID_IMPORT_POSITIVE, True)
             ): bool,

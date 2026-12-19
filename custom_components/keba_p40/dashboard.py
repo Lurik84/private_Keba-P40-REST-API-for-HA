@@ -13,6 +13,7 @@ from homeassistant.helpers.json import json_bytes, json_fragment
 from homeassistant.util.yaml import load_yaml_dict
 
 from .const import (
+    CONF_BATTERY_CHARGE, CONF_BATTERY_DISCHARGE, CONF_BATTERY_SOC,
     CONF_EMMA_POWER, CONF_GRID_IMPORT_POSITIVE, CONF_GRID_POWER, CONF_PV_POWER, DOMAIN,
 )
 
@@ -22,6 +23,7 @@ _ENTITY_IDS = {
     "sensor.wallbox_pv_ladeleistung": "balance_live_pv_w",
     "sensor.wallbox_netz_ladeleistung": "balance_live_grid_w",
     "sensor.wallbox_pv_anteil": "balance_live_pv_percent",
+    "binary_sensor.fahrzeug_verbunden": "plug",
     "binary_sensor.ladesitzung_aktiv": "session_active",
     "binary_sensor.wallbox_ladt": "charging",
     "binary_sensor.wallbox_api_erreichbar": "connectivity",
@@ -33,7 +35,6 @@ _ENTITY_IDS = {
     "select.wallbox_phasen": "phase_select",
     "button.laden_pausieren": "pause_charging",
     "button.laden_fortsetzen": "resume_charging",
-    "button.laden_starten": "start_charging",
     "button.laden_stoppen": "stop_charging",
     "button.stecker_entriegeln": "unlock_connector",
     "button.keba_pv_boost_fur_30_minuten": "pv_boost",
@@ -87,6 +88,9 @@ def _energy_sources(entry):
         "pv": entry.options.get(CONF_PV_POWER),
         "grid": entry.options.get(CONF_GRID_POWER),
         "house": entry.options.get(CONF_EMMA_POWER),
+        "battery_soc": entry.options.get(CONF_BATTERY_SOC),
+        "battery_charge": entry.options.get(CONF_BATTERY_CHARGE),
+        "battery_discharge": entry.options.get(CONF_BATTERY_DISCHARGE),
         "grid_import_positive": entry.options.get(CONF_GRID_IMPORT_POSITIVE, True),
     }
 
@@ -158,7 +162,7 @@ async def async_register_dashboard_assets(hass):
 
     scripts = {
         "/keba-p40-session-chart.js": ("session_chart.js", "0.5.0"),
-        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.5.0"),
+        "/keba-p40-energy-flow.js": ("energy_flow.js", "0.5.1"),
         "/keba-p40-balance.js": ("balance.js", "0.5.0"),
     }
     await hass.http.async_register_static_paths([

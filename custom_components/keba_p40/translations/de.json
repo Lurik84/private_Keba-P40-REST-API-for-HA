@@ -15,6 +15,9 @@
           "pv_power_entity": "PV-Wirkleistung",
           "grid_power_entity": "Hauptzähler am Netzanschluss (aktuelle Leistung)",
           "emma_power_entity": "Huawei EMMA – Leistung normales Haus",
+          "battery_soc_entity": "Hausspeicher – Ladestand (%)",
+          "battery_charge_entity": "Hausspeicher – Ladeleistung",
+          "battery_discharge_entity": "Hausspeicher – Entladeleistung",
           "grid_import_positive": "Hauptzähler meldet Netzbezug positiv",
           "dkv_ct_per_kwh": "DKV-Rückvergütung",
           "feed_in_ct_per_kwh": "Einspeisevergütung"
@@ -28,6 +31,9 @@
           "pv_power_entity": "Wähle einen Leistungssensor in W oder kW.",
           "grid_power_entity": "Wähle die vorzeichenbehaftete Leistung am Hauptzähler.",
           "emma_power_entity": "Wähle die Hausleistung am EMMA-Zweig ohne Wallbox.",
+          "battery_soc_entity": "Optionaler Ladestand von 0 bis 100 % für das Dashboard.",
+          "battery_charge_entity": "Eigener Sensor für die Leistung in den Speicher in W oder kW.",
+          "battery_discharge_entity": "Eigener Sensor für die Leistung aus dem Speicher in W oder kW.",
           "grid_import_positive": "Schalte diese Option aus, wenn dein Zähler bei Netzbezug einen negativen Wert liefert.",
           "dkv_ct_per_kwh": "In Cent pro kWh für alle Ladungen dieser Box. Leer lassen, um die Berechnung auszuschalten. Eine Änderung gilt ab dem nächsten Messpunkt.",
           "feed_in_ct_per_kwh": "Entgangene Vergütung je selbst genutzter PV-kWh in Cent. Prüfe den Vorgabewert von 8 ct/kWh."
